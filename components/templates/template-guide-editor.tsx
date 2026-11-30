@@ -2,10 +2,10 @@
 import { useEffect, useMemo, useState } from "react"
 import { makeGuideContent } from "@/components/templates/template-preview-gallery"
 import type { TemplateKey } from "@/lib/templates/registry"
-import { THEME_PRESETS, type ThemeKey } from "@/lib/templates/themes"
+import { resolveThemeKey, THEME_PRESETS, type ThemeKey } from "@/lib/templates/themes"
 const KEYS:TemplateKey[]=["business-profile","personal-cv","digital-menu","product-catalog","creative-portfolio"]
 const NAMES:Record<TemplateKey,string>={"business-profile":"Business Profile — TPW Tahu Hejo","personal-cv":"Virtual Artist Profile — Leeloo TPW","digital-menu":"Digital Menu — Kedai Kopi TPW","product-catalog":"Product Catalog — Katalog Produk TPW","creative-portfolio":"Creative Portfolio — Kreatif Sendiri TPW"}
-const DEFAULT_THEMES:Record<TemplateKey,ThemeKey>={"business-profile":"botanical","personal-cv":"expedition","digital-menu":"coffeehouse","product-catalog":"showcase","creative-portfolio":"editorial"}
+const DEFAULT_THEMES:Record<TemplateKey,ThemeKey>={"business-profile":"light","personal-cv":"dark","digital-menu":"dark","product-catalog":"light","creative-portfolio":"colorful"}
 export default function TemplateGuideEditor() {
  const [selected,setSelected]=useState<TemplateKey>(KEYS[0])
  const fallback=useMemo(()=>makeGuideContent(selected),[selected])
@@ -16,7 +16,7 @@ export default function TemplateGuideEditor() {
   let active=true; setLoading(true);setMessage("")
   fetch(`/api/admin/template-guides?key=${encodeURIComponent(selected)}`,{cache:"no-store"})
    .then(async r=>{const p=await r.json();if(!r.ok)throw new Error(p.error||"Gagal membaca guide.");if(!active)return
-    const c=p.guide?.content??fallback;setJsonText(JSON.stringify(c,null,2));setThemeKey(p.guide?.theme_key??DEFAULT_THEMES[selected])
+    const c=p.guide?.content??fallback;setJsonText(JSON.stringify(c,null,2));const resolvedTheme=resolveThemeKey(p.guide?.theme_key);setThemeKey(resolvedTheme === "custom" ? DEFAULT_THEMES[selected] : resolvedTheme)
    }).catch(e=>{if(active){setJsonText(JSON.stringify(fallback,null,2));setThemeKey(DEFAULT_THEMES[selected]);setMessage(e instanceof Error?e.message:"Gagal membaca guide.")}})
    .finally(()=>{if(active)setLoading(false)})
   return ()=>{active=false}

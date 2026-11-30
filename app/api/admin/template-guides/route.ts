@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import { createClient } from "@/lib/supabase/server"
 export const runtime = "nodejs"
 const KEYS = ["business-profile","personal-cv","digital-menu","product-catalog","creative-portfolio"] as const
-const THEMES = ["botanical","editorial","coffeehouse","showcase","expedition"] as const
+const THEMES = ["dark","light","colorful"] as const
 async function admin() {
  const supabase = await createClient()
  const {data:{user},error} = await supabase.auth.getUser()

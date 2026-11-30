@@ -31,11 +31,11 @@ const GUIDE_DESCRIPTIONS: Record<TemplateKey, string> = {
 }
 
 const DEFAULT_THEMES: Record<TemplateKey, ThemeKey> = {
-  "business-profile": "botanical",
-  "personal-cv": "expedition",
-  "digital-menu": "coffeehouse",
-  "product-catalog": "showcase",
-  "creative-portfolio": "editorial",
+  "business-profile": "light",
+  "personal-cv": "dark",
+  "digital-menu": "dark",
+  "product-catalog": "light",
+  "creative-portfolio": "colorful",
 }
 
 export function makeGuideContent(key: TemplateKey): Record<string, unknown> {

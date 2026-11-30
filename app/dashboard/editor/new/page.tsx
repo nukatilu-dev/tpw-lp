@@ -1,8 +1,6 @@
 import { randomUUID } from "crypto"
 import { redirect } from "next/navigation"
 import { createClient } from "@/lib/supabase/server"
-import BusinessProfileEditor from "@/components/templates/business-profile-editor"
-import PersonalCVEditor from "@/components/templates/personal-cv-editor"
 import UniversalEditor from "@/components/templates/universal-editor"
 import type { TemplateKey } from "@/lib/templates/registry"
 import type { ThemeKey } from "@/lib/templates/themes"
@@ -10,17 +8,15 @@ import "../editor.css"
 
 export const dynamic = "force-dynamic"
 
-const LEGACY_TEMPLATES = ["business-profile", "personal-cv"]
 const GUIDE_KEYS: TemplateKey[] = ["business-profile", "personal-cv", "digital-menu", "product-catalog", "creative-portfolio"]
-const THEME_KEYS: ThemeKey[] = ["botanical", "editorial", "coffeehouse", "showcase", "expedition"]
+const THEME_KEYS = ["dark", "light", "colorful", "botanical", "editorial", "coffeehouse", "showcase", "expedition"] as const
 
 export default async function NewWebsitePage({ searchParams }: {
   searchParams: Promise<{ template?: string; guide?: string; theme?: string }>
 }) {
   const { template, guide, theme } = await searchParams
-  if (template && !LEGACY_TEMPLATES.includes(template)) redirect("/dashboard")
   if (guide && !GUIDE_KEYS.includes(guide as TemplateKey)) redirect("/dashboard")
-  if (theme && !THEME_KEYS.includes(theme as ThemeKey)) redirect("/dashboard")
+  if (theme && !THEME_KEYS.includes(theme as typeof THEME_KEYS[number])) redirect("/dashboard")
 
   const supabase = await createClient()
   const { data: { user }, error } = await supabase.auth.getUser()
@@ -32,16 +28,34 @@ export default async function NewWebsitePage({ searchParams }: {
   if (countError) throw new Error("Gagal memeriksa batas maksimal draft.")
   if ((count ?? 0) >= 3) redirect("/dashboard?limit=drafts")
 
-  if (template === "personal-cv") return <PersonalCVEditor userId={user.id} />
-  if (template === "business-profile") return <BusinessProfileEditor userId={user.id} />
-  const initialGuide = (guide as TemplateKey) || "business-profile"
+  // Satu Universal Editor untuk semua jenis template (Master Spec A1/C1).
+  const initialGuide = (guide as TemplateKey) || (template as TemplateKey) || "business-profile"
   const defaultThemes: Record<TemplateKey, ThemeKey> = {
-    "business-profile": "botanical",
-    "personal-cv": "expedition",
-    "digital-menu": "coffeehouse",
-    "product-catalog": "showcase",
-    "creative-portfolio": "editorial",
+    "business-profile": "light",
+    "personal-cv": "dark",
+    "digital-menu": "dark",
+    "product-catalog": "light",
+    "creative-portfolio": "colorful",
   }
+
+  const [membershipResult, socialsResult] = await Promise.all([
+    supabase.rpc("get_my_membership"),
+    supabase
+      .from("social_accounts")
+      .select("platform, url, locked")
+      .eq("user_id", user.id)
+      .eq("locked", true),
+  ])
+
+  const membership = Array.isArray(membershipResult.data)
+    ? membershipResult.data[0]
+    : membershipResult.data
+  const socialLocked = (membership?.membership_type as string) === "lpf"
+  const lockedSocials: Record<string, string> = {}
+  for (const social of socialsResult.data || []) {
+    lockedSocials[social.platform] = social.url
+  }
+
   const id = randomUUID()
   return <UniversalEditor
     userId={user.id}
@@ -49,5 +63,7 @@ export default async function NewWebsitePage({ searchParams }: {
     theme={(theme as ThemeKey) || defaultThemes[initialGuide]}
     newPageId={id}
     newPageSlug={id}
+    socialLocked={socialLocked}
+    lockedSocials={lockedSocials}
   />
 }

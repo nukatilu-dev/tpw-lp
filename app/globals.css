@@ -1437,3 +1437,97 @@
     padding: 13px;
   }
 }
+
+/* ---- Help system (E1 tooltip, E2 context, E3 general, E4 tutorial) ---- */
+.help-tip-wrap { position: relative; display: inline-flex; align-items: center; }
+.help-tip-wrap > button {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid #ffffff33;
+  background: #ffffff10;
+  color: #cfc9c1;
+  font-size: 11px;
+  line-height: 1;
+  cursor: help;
+}
+.help-tip-bubble {
+  position: absolute;
+  bottom: 130%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 260px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid #ffffff1f;
+  background: #23231f;
+  color: #e7e2db;
+  font-size: 11px;
+  line-height: 1.5;
+  box-shadow: 0 10px 30px #0009;
+  z-index: 40;
+}
+.help-fab {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid #ff6b35;
+  background: #241812;
+  color: #ffb28a;
+  font-size: 20px;
+  cursor: pointer;
+  box-shadow: 0 10px 30px #0008;
+}
+.help-panel {
+  position: fixed;
+  right: 18px;
+  bottom: 74px;
+  z-index: 60;
+  width: min(360px, calc(100vw - 32px));
+  max-height: min(70vh, 620px);
+  overflow: auto;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid #ffffff1f;
+  background: #171613;
+  color: #f4f1ec;
+  box-shadow: 0 24px 70px #000b;
+}
+.help-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.help-panel-head strong { font-size: 13px; }
+.help-panel-head button { border: 0; background: transparent; color: #cfc9c1; font-size: 22px; cursor: pointer; }
+.help-context { padding: 12px; border: 1px solid #ff6b3544; border-radius: 9px; background: #1c1511; margin-bottom: 14px; }
+.help-context-tag { font-size: 9px; letter-spacing: .12em; color: #ff8a5d; }
+.help-context strong { display: block; margin: 6px 0 4px; font-size: 13px; }
+.help-context p { margin: 0; font-size: 12px; color: #b9b3ab; line-height: 1.6; }
+.help-topics { display: grid; gap: 8px; }
+.help-topic > button { display: block; width: 100%; text-align: left; padding: 10px 11px; border: 1px solid #ffffff14; border-radius: 8px; background: #1e1d19; color: #f4f1ec; cursor: pointer; }
+.help-topic > button span { display: block; font-size: 12px; font-weight: 600; }
+.help-topic > button small { display: block; margin-top: 3px; color: #8d8880; font-size: 10px; line-height: 1.5; }
+.help-topic ol { margin: 8px 0 0; padding: 0 0 0 18px; }
+.help-topic ol li { font-size: 11px; color: #c3bdb5; line-height: 1.7; }
+.help-related { margin: 14px 0 0; font-size: 10px; color: #8d8880; }
+
+/* Dashboard sidebar: anchor entries behave like the existing nav buttons. */
+.dash-nav a.dash-nav-link {
+  width: 100%;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  text-align: left;
+  color: #a7a29a;
+  font-size: 9px;
+  text-decoration: none;
+}
+.dash-nav a.dash-nav-link:hover { background: #ffffff08; color: #f4f1ec; }

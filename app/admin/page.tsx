@@ -35,6 +35,84 @@ type ProfileInfo = {
   whatsapp_opt_in: boolean
 }
 
+type MemberRow = {
+  user_id: string
+  email: string
+  display_name: string | null
+  membership_type: string
+  membership_status: string
+  referral_rate: number
+  referral_code: string | null
+  whatsapp_phone: string | null
+  whatsapp_opt_in: boolean
+  social_count: number
+  joined_at: string
+}
+
+type LpfApplicationRow = {
+  application_id: string
+  user_id: string
+  email: string
+  display_name: string | null
+  status: string
+  note: string | null
+  decision_note: string | null
+  created_at: string
+  reviewed_at: string | null
+  socials: { platform: string; url: string; handle: string | null; locked: boolean }[]
+}
+
+type ReferrerRow = {
+  user_id: string
+  email: string
+  display_name: string | null
+  referral_code: string | null
+  referred_count: number
+  total_commission: number
+  pending_commission: number
+  paid_commission: number
+}
+
+type PayoutRow = {
+  id: string
+  user_id: string
+  email: string
+  display_name: string | null
+  amount: number
+  method: string
+  destination: string
+  holder: string | null
+  status: string
+  note: string | null
+  created_at: string
+  processed_at: string | null
+}
+
+type SettingRow = {
+  key: string
+  value: Record<string, unknown>
+  description: string | null
+  updated_at: string
+}
+
+type PaymentQueueRow = {
+  payment_id: string
+  order_id: string
+  user_id: string
+  email: string
+  display_name: string | null
+  page_title: string | null
+  amount: number
+  duration_months: number
+  plan_status: string | null
+  order_status: string
+  payment_status: string
+  proof_path: string | null
+  submitted_at: string
+  reviewed_at: string | null
+  rejection_note: string | null
+}
+
 export default async function AdminPage() {
   const supabase = await createClient()
 
@@ -73,6 +151,43 @@ export default async function AdminPage() {
 
   const pages = (pageRows ?? []) as LandingPage[]
   const logs = (logRows ?? []) as AuditLog[]
+
+  const [
+    statsResult,
+    membersResult,
+    lpfResult,
+    referrersResult,
+    payoutsResult,
+    settingsResult,
+    paymentsResult,
+  ] = await Promise.all([
+    supabase.rpc("admin_dashboard_stats"),
+    supabase.rpc("admin_list_members"),
+    supabase.rpc("admin_list_lpf_applications"),
+    supabase.rpc("admin_list_referrers"),
+    supabase.rpc("admin_list_payouts"),
+    supabase
+      .from("system_settings")
+      .select("key, value, description, updated_at")
+      .order("key", { ascending: true }),
+    supabase.rpc("admin_list_payment_queue"),
+  ])
+
+  const payments = (paymentsResult.data || []) as PaymentQueueRow[]
+
+  // Signed URLs so Admin can inspect uploaded payment proofs (M7).
+  const proofUrls: Record<string, string> = {}
+  await Promise.all(
+    payments
+      .filter((payment) => payment.proof_path)
+      .slice(0, 60)
+      .map(async (payment) => {
+        const { data } = await supabase.storage
+          .from("payment-proofs")
+          .createSignedUrl(payment.proof_path as string, 3600)
+        if (data?.signedUrl) proofUrls[payment.payment_id] = data.signedUrl
+      })
+  )
 
   const userIds = [
     ...new Set([
@@ -113,6 +228,14 @@ export default async function AdminPage() {
       pages={pages}
       logs={logs}
       profiles={profiles}
+      stats={(statsResult.data as Record<string, number>) || {}}
+      members={(membersResult.data || []) as MemberRow[]}
+      lpfApplications={(lpfResult.data || []) as LpfApplicationRow[]}
+      referrers={(referrersResult.data || []) as ReferrerRow[]}
+      payouts={(payoutsResult.data || []) as PayoutRow[]}
+      settings={(settingsResult.data || []) as SettingRow[]}
+      payments={payments}
+      proofUrls={proofUrls}
     />
   )
 }

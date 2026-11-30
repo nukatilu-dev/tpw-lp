@@ -25,3 +25,41 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+# Local development and temporary files
+.next-dev/
+.next/
+.tpw-lp-editor-ux-backup-*/
+backup-*/
+supabase/.temp/
+*.bak
+*.tmp
+*.crdownload
+
+# Temporary patches, backups, and local artifacts
+*.bak
+*.bak-*
+*.backup
+*.backup-*
+*.before-*
+*.diff
+*.zip
+*.py
+*.tmp
+*.crdownload
+.next-dev/
+.next/
+source/
+supabase/.temp/
+.tpw-lp-editor-ux-backup-*/
+backup-*/
+
+# Local installation notes and accidental files
+INSTALL.txt
+README-INSTALL.txt
+README.txt
+=
+}
+
+# Additional backup variants
+*.bak*
+*.backup*

@@ -26,7 +26,7 @@ export default async function EditLandingPage({ params }: { params: Promise<{ id
   const marker = content._tpw as { editor?: string; themeKey?: string } | undefined
   if (marker?.editor === "universal-v1" && UNIVERSAL_KEYS.includes(page.template_key as TemplateKey)) {
     return <UniversalEditor userId={user.id} guide={page.template_key as TemplateKey}
-      theme={(marker.themeKey as ThemeKey) || "botanical"}
+      theme={(marker.themeKey as ThemeKey) || "light"}
       initialPage={{id:page.id,title:page.title,slug:page.slug,status:page.status,content}} />
   }
   const initialPage = {id:page.id,title:page.title,slug:page.slug,status:page.status,content}

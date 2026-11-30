@@ -34,8 +34,6 @@
     "**/*.tsx",
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts",
-    "components/templates/business-profile-editor (1).bak",
-    "components/templates/template-preview-gallery.bak",
     ".next-dev/types/**/*.ts",
     ".next-dev/dev/types/**/*.ts"
   ],
@@ -46,6 +44,8 @@
     "**/*-restored.tsx",
     "**/*-current.tsx",
     "**/*-fix.tsx",
-    "universal-renderer-business-hero-clean.tsx"
+    "universal-renderer-business-hero-clean.tsx",
+    "backup-*/**",
+    "universal-editor-service-carousel.tsx"
   ]
 }

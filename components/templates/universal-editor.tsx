@@ -5,13 +5,20 @@ import { useRouter } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
 import UniversalRenderer from "@/components/templates/universal-renderer"
 import { makeGuideContent } from "@/components/templates/template-preview-gallery"
-import { BUSINESS_PROFILE_LAYOUTS, toUniversalDocument, type BusinessProfileLayout, type UniversalTheme } from "@/lib/templates/universal"
-import { applyThemePreset, THEME_PRESETS, type ThemeKey } from "@/lib/templates/themes"
+import { toUniversalDocument, type BusinessProfileLayout, type UniversalTheme } from "@/lib/templates/universal"
+import { applyThemePreset, resolveThemeKey, THEME_PRESETS, type ThemeKey } from "@/lib/templates/themes"
 import type { TemplateKey } from "@/lib/templates/registry"
 
 type Page = { id: string; title: string; slug: string | null; status: string; content: Record<string, unknown> }
 type ActiveField = { path: string; label: string; kind: "text" | "image" }
-type Props = { userId: string; guide: TemplateKey; theme: ThemeKey; newPageId?: string; newPageSlug?: string; initialPage?: Page | null }
+type Props = { userId: string; guide: TemplateKey; theme: ThemeKey; newPageId?: string; newPageSlug?: string; initialPage?: Page | null; socialLocked?: boolean; lockedSocials?: Record<string, string> }
+const FEATURE_KEYS: { key: string; label: string }[] = [
+  { key: "contact", label: "Kontak" },
+  { key: "whatsapp", label: "WhatsApp" },
+  { key: "social", label: "Media Sosial" },
+  { key: "location", label: "Lokasi / Maps" },
+  { key: "video", label: "Video" },
+]
 const GUIDE_LABEL: Record<TemplateKey,string> = {
   "business-profile":"TPW Tahu Hejo","personal-cv":"Leeloo TPW","digital-menu":"Kedai Kopi TPW",
   "product-catalog":"Katalog Produk TPW","creative-portfolio":"Kreatif Sendiri TPW"
@@ -27,11 +34,11 @@ const GUIDE_KEYS: TemplateKey[] = [
   "business-profile", "personal-cv", "digital-menu", "product-catalog", "creative-portfolio",
 ]
 const DEFAULT_THEMES: Record<TemplateKey, ThemeKey> = {
-  "business-profile": "botanical",
-  "personal-cv": "expedition",
-  "digital-menu": "coffeehouse",
-  "product-catalog": "showcase",
-  "creative-portfolio": "editorial",
+  "business-profile": "light",
+  "personal-cv": "dark",
+  "digital-menu": "dark",
+  "product-catalog": "light",
+  "creative-portfolio": "colorful",
 }
 function slugify(s:string) { return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,40) }
 function isObject(v:unknown): v is Record<string,unknown> { return !!v && typeof v==="object" && !Array.isArray(v) }
@@ -44,17 +51,23 @@ function Field({name,value,onChange}:{name:string;value:unknown;onChange:(v:unkn
   const multiline = /description|introduction|biography|headline|tagline|address|about/i.test(name)
   return <label className="ue-field"><span>{label(name)}</span>{multiline?<textarea rows={3} value={String(value??"")} onChange={e=>onChange(e.target.value)}/>:<input value={String(value??"")} onChange={e=>onChange(e.target.value)}/>}</label>
 }
-export default function UniversalEditor({userId,guide,theme,newPageId="",newPageSlug="",initialPage=null}:Props) {
+export default function UniversalEditor({userId,guide,theme,newPageId="",newPageSlug="",initialPage=null,socialLocked=false,lockedSocials={}}:Props) {
   const router=useRouter()
   const defaults=useMemo(()=>makeGuideContent(guide),[guide])
   const [selectedGuide, setSelectedGuide] = useState<TemplateKey>(guide)
   const [content,setContent]=useState<Record<string,unknown>>(()=>initialPage?.content ?? defaults)
+  const features = isObject(content.features) ? content.features as Record<string, boolean> : {}
+  const featureOn = (key: string) => features[key] !== false
   const [title,setTitle]=useState(initialPage?.title ?? GUIDE_LABEL[guide])
   const [slug,setSlug]=useState(initialPage?.slug ?? newPageSlug ?? newPageId)
   const [pageId,setPageId]=useState(initialPage?.id ?? "")
   const savedMeta = isObject(initialPage?.content?._tpw) ? initialPage?.content?._tpw as Record<string, unknown> : {}
-  const [themeKey,setThemeKey]=useState<ThemeKey>((savedMeta.themeKey as ThemeKey | undefined) ?? theme)
-  const [themeOverrides,setThemeOverrides]=useState<UniversalTheme>(() => isObject(savedMeta.theme) ? savedMeta.theme as UniversalTheme : {})
+  const savedThemeKey = typeof savedMeta.themeKey === "string" ? savedMeta.themeKey : theme
+  const legacyThemeKeys = ["botanical", "editorial", "coffeehouse", "showcase", "expedition"]
+  const [themeKey,setThemeKey]=useState<ThemeKey>(resolveThemeKey(savedThemeKey))
+  const [themeOverrides,setThemeOverrides]=useState<UniversalTheme>(() =>
+    !legacyThemeKeys.includes(savedThemeKey) && isObject(savedMeta.theme) ? savedMeta.theme as UniversalTheme : {}
+  )
   const [businessProfileLayout,setBusinessProfileLayout]=useState<BusinessProfileLayout>(() => {
     const value = savedMeta.businessProfileLayout
     return value === "clean-business" || value === "modern-teal" || value === "corporate-dark" ? value : "corporate-dark"
@@ -110,10 +123,8 @@ export default function UniversalEditor({userId,guide,theme,newPageId="",newPage
     const guideContent = isObject(data?.content) && Object.keys(data.content).length
       ? data.content as Record<string, unknown>
       : makeGuideContent(nextGuide)
-    const allowedThemes = THEME_PRESETS.map((item) => item.key)
-    const guideTheme = typeof data?.theme_key === "string" && allowedThemes.includes(data.theme_key as ThemeKey)
-      ? data.theme_key as ThemeKey
-      : DEFAULT_THEMES[nextGuide]
+    const resolvedTheme = resolveThemeKey(data?.theme_key)
+    const guideTheme = resolvedTheme === "custom" ? DEFAULT_THEMES[nextGuide] : resolvedTheme
     return { content: guideContent, theme: guideTheme, fromDatabase: Boolean(data?.content) }
   }
 
@@ -136,6 +147,26 @@ export default function UniversalEditor({userId,guide,theme,newPageId="",newPage
   // Initial guide is loaded once; category changes are handled by chooseGuide.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // LPF members cannot change or remove verified social links (Master Spec C5/J1).
+  useEffect(() => {
+    if (!socialLocked) return
+    const entries = Object.entries(lockedSocials).filter(([, value]) => value)
+    if (!entries.length) return
+    setContent((current) => {
+      const currentSocial = isObject(current.social) ? current.social as Record<string, unknown> : {}
+      let changed = false
+      const nextSocial = { ...currentSocial }
+      for (const [key, value] of entries) {
+        if (nextSocial[key] !== value) {
+          nextSocial[key] = value
+          changed = true
+        }
+      }
+      return changed ? { ...current, social: nextSocial } : current
+    })
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [socialLocked])
 
   async function chooseGuide(nextGuide: TemplateKey) {
     if (nextGuide === selectedGuide || guideLoading || busy) return
@@ -221,38 +252,36 @@ export default function UniversalEditor({userId,guide,theme,newPageId="",newPage
         const copy=isObject(source)?{...source}:{}
         copy[head]=setNestedValue(copy[head],tail,value);return copy
       }
-      const nextContent=setNestedValue(content,field.path.split("."),data.publicUrl) as Record<string,unknown>
+      const isThemeBackground = field.path === "theme.backgroundImage"
+      const nextContent=(isThemeBackground ? content : setNestedValue(content,field.path.split("."),data.publicUrl)) as Record<string,unknown>
       const nextFrames={...imageFrames,[field.path]:{zoom:cropZoom,x:cropX,y:cropY}}
+      const nextTheme = isThemeBackground ? {...document.theme,backgroundImage:data.publicUrl} : document.theme
       const oldMeta=isObject(nextContent._tpw)?nextContent._tpw:{}
-      const payloadContent={...nextContent,_tpw:{...oldMeta,editor:"universal-v1",templateGuideKey:selectedGuide,themeKey,theme:document.theme,imageFrames:nextFrames,businessProfileLayout}}
+      const payloadContent={...nextContent,_tpw:{...oldMeta,editor:"universal-v1",templateGuideKey:selectedGuide,themeKey:isThemeBackground?"custom":themeKey,theme:nextTheme,imageFrames:nextFrames,businessProfileLayout}}
       const {error:updateError}=await supabase.from("landing_pages").update({content:payloadContent}).eq("id",id).eq("owner_id",userId).is("deleted_at",null)
       if(updateError)throw updateError
-      setContent(nextContent);setImageFrames(nextFrames);setActiveField(null);setPendingImage(null)
+      setContent(nextContent);setImageFrames(nextFrames)
+      if(isThemeBackground){setThemeKey("custom");setThemeOverrides(nextTheme)}
+      setActiveField(null);setPendingImage(null)
       if(imagePreviewUrl)URL.revokeObjectURL(imagePreviewUrl);setImagePreviewUrl("")
       setNotice(`${field.label} berhasil diunggah dan crop disimpan.`)
     }catch(error){setNotice(error instanceof Error?error.message:"Gagal mengunggah gambar. Periksa izin bucket website-assets.")}
     finally{setBusy(false)}
   }
   function cancelImageCrop(){if(imagePreviewUrl)URL.revokeObjectURL(imagePreviewUrl);setImagePreviewUrl("");setPendingImage(null);setNotice("")}
-  function updateTheme(key:keyof UniversalTheme,value:string){setThemeOverrides(current=>({...current,[key]:value}))}
-  async function uploadBackground(file?:File){
-    if(!file)return
-    if(!file.type.startsWith("image/")){setNotice("Pilih file gambar untuk background.");return}
-    if(file.size>8*1024*1024){setNotice("Ukuran foto background maksimal 8 MB.");return}
-    setBusy(true);setNotice("Mengunggah foto background...")
-    try{
-      const supabase=createClient()
-      const extension=(file.name.split(".").pop()||"jpg").toLowerCase().replace(/[^a-z0-9]/g,"")||"jpg"
-      const path=`${userId}/${pageId||newPageId||"draft"}/background-${Date.now()}.${extension}`
-      const {error}=await supabase.storage.from("website-assets").upload(path,file,{cacheControl:"3600",upsert:true,contentType:file.type})
-      if(error)throw error
-      const {data}=supabase.storage.from("website-assets").getPublicUrl(path)
-      updateTheme("backgroundImage",data.publicUrl)
-      setNotice("Foto background berhasil dipasang.")
-    }catch(error){setNotice(error instanceof Error?error.message:"Gagal mengunggah foto background.")}
-    finally{setBusy(false)}
+  function updateTheme(key:keyof UniversalTheme,value:string){
+    setThemeOverrides(current=>({...applyThemePreset(themeKey,document.theme),...current,[key]:value}))
+    setThemeKey("custom")
   }
-  function changeThemeStyle(value:ThemeKey){setThemeKey(value);setThemeOverrides({})}
+  function uploadBackground(){
+    setActiveField({path:"theme.backgroundImage",label:"Background Theme",kind:"image"})
+    imageInputRef.current?.click()
+  }
+  function changeThemeStyle(value:ThemeKey){
+    if(value === "custom") return
+    setThemeKey(value)
+    setThemeOverrides({})
+  }
   async function saveDraft():Promise<string|null>{
     const clean=slugify(slug)
     if(!title.trim() || !/^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$/.test(clean)){setNotice("Judul dan alamat website 2–40 karakter wajib valid.");return null}
@@ -311,32 +340,28 @@ export default function UniversalEditor({userId,guide,theme,newPageId="",newPage
         </button>)}
       </div>
     </section>
-    <div className="ue-meta"><label>Judul Website<input value={title} onChange={e=>setTitle(e.target.value)}/></label><label>Alamat Website<div className="ue-slug"><input value={slug} onChange={e=>setSlug(slugify(e.target.value))}/><span>-lp.tpw.my.id</span></div></label><label>Theme Style<select value={themeKey} onChange={e=>changeThemeStyle(e.target.value as ThemeKey)}>{THEME_PRESETS.map(t=><option key={t.key} value={t.key}>{t.name}</option>)}</select></label></div>
-    {selectedGuide === "business-profile" && <section className="ue-business-layouts" aria-label="Pilih template Business Profile"><div><strong>Layout Business Profile</strong><p>Pilih komposisi tanpa mengubah konten atau foto yang tersimpan.</p></div><div className="ue-business-layout-grid">{BUSINESS_PROFILE_LAYOUTS.map(item=><button type="button" key={item.key} className={businessProfileLayout===item.key?"is-selected":""} onClick={()=>setBusinessProfileLayout(item.key)} aria-pressed={businessProfileLayout===item.key}><strong>{item.name}</strong><small>{item.description}</small></button>)}</div></section>}
+    {selectedGuide === "business-profile" && <section className="ue-services-manager" aria-label="Kelola layanan">
+      <div className="ue-gallery-manager-heading"><div><strong>Layanan Usaha</strong><p>Maksimal 3 layanan. Foto layanan dibuka melalui Image Editor.</p></div><button type="button" disabled={busy || guideLoading || (Array.isArray(content.services) && content.services.length >= 3)} onClick={()=>update("services",[...(Array.isArray(content.services)?content.services:[]),{title:"Layanan baru",description:"Deskripsi layanan"}])}>＋ Tambah Layanan</button></div>
+      <div className="ue-service-manager-list">{(Array.isArray(content.services)?content.services:[]).map((item,index)=>{const service=isObject(item)?item:{};return <article className="ue-service-manager-item" key={index}><button type="button" className="ue-service-manager-image" onClick={()=>{setActiveField({path:`services.${index}.image`,label:`Foto layanan ${index+1}`,kind:"image"});imageInputRef.current?.click()}}>{typeof service.image === "string" && service.image ? <img src={service.image} alt={`Layanan ${index+1}`}/> : <span>＋ Foto</span>}</button><div><label>Nama layanan<input value={String(service.title??"")} onChange={e=>updatePath(`services.${index}.title`,e.target.value)}/></label><label>Deskripsi<textarea rows={2} value={String(service.description??"")} onChange={e=>updatePath(`services.${index}.description`,e.target.value)}/></label></div><button type="button" className="ue-gallery-manager-delete" onClick={()=>update("services",(content.services as unknown[]).filter((_,itemIndex)=>itemIndex!==index))}>Hapus</button></article>})}</div>
+    </section>}
+    <div className="ue-meta"><label>Judul Website<input value={title} onChange={e=>setTitle(e.target.value)}/></label><label>Alamat Website<div className="ue-slug"><input value={slug} onChange={e=>setSlug(slugify(e.target.value))}/><span>-lp.tpw.my.id</span></div></label><label>Theme Style<select value={themeKey} onChange={e=>changeThemeStyle(e.target.value as ThemeKey)}>{THEME_PRESETS.map(t=><option key={t.key} value={t.key}>{t.name}</option>)}<option value="custom" disabled>Custom · hasil modifikasi</option></select></label></div>
       </>}
-      {workspaceTab==="theme" && <details className="ue-style-panel" open><summary>Theme · {THEME_PRESETS.find(t=>t.key===themeKey)?.name}</summary><section aria-label="Pengaturan Theme">
-      <div className="ue-style-heading"><div><strong>Theme Style</strong><p>Atur warna, huruf, dan suasana halaman. Perubahan langsung terlihat di preview.</p></div><span>{THEME_PRESETS.find(t=>t.key===themeKey)?.name}</span></div>
+      {workspaceTab==="theme" && <details className="ue-style-panel" open><summary>Theme · {THEME_PRESETS.find(t=>t.key===themeKey)?.name || "Custom"}</summary><section aria-label="Pengaturan Theme">
+      <div className="ue-style-heading"><div><strong>Theme Style</strong><p>Dark, Light, dan Colorful adalah preset utuh. Pengubahan properti akan menjadi Custom.</p></div><span>{THEME_PRESETS.find(t=>t.key===themeKey)?.name || "Custom · hasil modifikasi"}</span></div>
       <div className="ue-style-grid">
-        <label className="ue-style-wide">Kombinasi Header & Background
-          <select value={`${document.theme.headerBackground || "#ffffff"}|${document.theme.background || "#f3f5f4"}|${document.theme.headerText || "#263238"}`} onChange={e=>{const [headerBg,pageBg,headerText]=e.target.value.split("|");updateTheme("headerBackground",headerBg);updateTheme("background",pageBg);updateTheme("headerText",headerText)}}>
-            <option value="#ffffff|#f3f5f4|#263238">Clean Modern — Header Putih / Halaman Abu Terang</option>
-            <option value="#ffffff|#eaf1e7|#263b2e">Botanical — Header Putih / Halaman Hijau Lembut</option>
-            <option value="#fff9f0|#f1e5d4|#493c30">Warm Artisan — Header Krem / Halaman Beige</option>
-            <option value="#20242b|#303640|#ffffff">Dark Elegant — Header Gelap / Halaman Arang</option>
-            <option value="#0d5d5a|#edf5f3|#ffffff">Modern Teal — Header Teal / Halaman Mint</option>
-          </select>
-          <small>Warna header, teks navigasi, dan latar halaman dipasangkan agar tetap harmonis.</small>
-        </label>
-        <label>Warna utama<input type="color" value={document.theme.primary || "#174d3b"} onChange={e=>updateTheme("primary",e.target.value)}/></label>
-        <label>Warna aksen<input type="color" value={document.theme.accent || "#d8b66a"} onChange={e=>updateTheme("accent",e.target.value)}/></label>
-        <label>Background<input type="color" value={document.theme.background || "#f7f8f1"} onChange={e=>updateTheme("background",e.target.value)}/></label>
-        <label>Warna teks<input type="color" value={document.theme.text || "#26372f"} onChange={e=>updateTheme("text",e.target.value)}/></label>
+        <label>Warna utama<input type="color" value={document.theme.primary || "#28634c"} onChange={e=>updateTheme("primary",e.target.value)}/></label>
+        <label>Warna aksen<input type="color" value={document.theme.accent || "#9aab65"} onChange={e=>updateTheme("accent",e.target.value)}/></label>
+        <label>Background halaman<input type="color" value={document.theme.background || "#f7f8f3"} onChange={e=>updateTheme("background",e.target.value)}/></label>
+        <label>Warna teks<input type="color" value={document.theme.text || "#29342e"} onChange={e=>updateTheme("text",e.target.value)}/></label>
+        <label>Background header<input type="color" value={document.theme.headerBackground || "#ffffff"} onChange={e=>updateTheme("headerBackground",e.target.value)}/></label>
+        <label>Teks header<input type="color" value={document.theme.headerText || "#26372f"} onChange={e=>updateTheme("headerText",e.target.value)}/></label>
+        <label>Background kartu<input type="color" value={document.theme.cardBackground || "#ffffff"} onChange={e=>updateTheme("cardBackground",e.target.value)}/></label>
+        <label>Background footer<input type="color" value={document.theme.footerBackground || "#e9eee7"} onChange={e=>updateTheme("footerBackground",e.target.value)}/></label>
         <label className="ue-style-wide">Jenis huruf
           <select value={document.theme.fontFamily || "Arial, sans-serif"} onChange={e=>updateTheme("fontFamily",e.target.value)}>
-            <optgroup label="Modern"><option value="Inter, Arial, sans-serif">Inter</option><option value="Lato, Arial, sans-serif">Lato</option><option value="Poppins, Arial, sans-serif">Poppins</option></optgroup>
-            <optgroup label="Classic"><option value="Merriweather, Georgia, serif">Merriweather</option><option value="Playfair Display, Georgia, serif">Playfair Display</option></optgroup>
-            <optgroup label="Rounded"><option value="Nunito, Arial, sans-serif">Nunito</option><option value="Quicksand, Arial, sans-serif">Quicksand</option></optgroup>
-            <optgroup label="Display"><option value="Oswald, Impact, sans-serif">Oswald</option><option value="Bebas Neue, Impact, sans-serif">Bebas Neue</option></optgroup>
+            <optgroup label="Sans-serif"><option value="Arial, Helvetica, sans-serif">Arial</option><option value="Helvetica, Arial, sans-serif">Helvetica</option><option value="Inter, Arial, sans-serif">Inter</option><option value="Lato, Arial, sans-serif">Lato</option><option value="Poppins, Arial, sans-serif">Poppins</option><option value="Verdana, Geneva, sans-serif">Verdana</option></optgroup>
+            <optgroup label="Serif"><option value="'Times New Roman', Times, serif">Times New Roman</option><option value="Georgia, serif">Georgia</option><option value="Merriweather, Georgia, serif">Merriweather</option><option value="Playfair Display, Georgia, serif">Playfair Display</option></optgroup>
+            <optgroup label="Rounded / Display"><option value="Nunito, Arial, sans-serif">Nunito</option><option value="Quicksand, Arial, sans-serif">Quicksand</option><option value="Oswald, Impact, sans-serif">Oswald</option><option value="'Arial Black', Arial, sans-serif">Arial Black</option></optgroup>
           </select>
         </label>
         <div className="ue-style-wide ue-font-style"><span>Gaya tulisan</span><div role="group" aria-label="Gaya tulisan">
@@ -345,9 +370,9 @@ export default function UniversalEditor({userId,guide,theme,newPageId="",newPage
           <button type="button" className={document.theme.fontStyle==="italic"?"is-active":""} onClick={()=>updateTheme("fontStyle","italic")}>Italic</button>
         </div></div>
         <div className="ue-background-picker">
-          <div className="ue-background-title"><span>Foto background</span><small>Pilih foto dari perangkat Anda · Maksimal 8 MB</small></div>
+          <div className="ue-background-title"><span>Background · {THEME_PRESETS.find(t=>t.key===themeKey)?.backgroundLabel || "Custom"}</span><small>Gambar bawaan tema dapat diganti dengan foto Anda · Maksimal 8 MB</small></div>
           <div className="ue-background-controls">
-            <label className="ue-upload-background">{document.theme.backgroundImage ? "Ganti Foto" : "Pilih Foto"}<input type="file" accept="image/*" disabled={busy} onChange={e=>{void uploadBackground(e.target.files?.[0]);e.currentTarget.value=""}}/></label>
+            <button type="button" className="ue-upload-background" disabled={busy} onClick={uploadBackground}>{document.theme.backgroundImage ? "Ganti Foto" : "Pilih Foto"}</button>
             {document.theme.backgroundImage && <button type="button" className="ue-remove-background" onClick={()=>updateTheme("backgroundImage","")}>Hapus Foto</button>}
             {document.theme.backgroundImage && <img className="ue-background-thumb" src={document.theme.backgroundImage} alt="Preview background"/>}
           </div>
@@ -360,8 +385,26 @@ export default function UniversalEditor({userId,guide,theme,newPageId="",newPage
         </label>
       </div>
     </section></details>}
-      {workspaceTab==="gallery" && <div className="ue-tab-help"><strong>Gallery & Image</strong><p>Pilih gambar langsung pada live preview untuk membuka Image Editor. Anda dapat mengganti foto, mengatur zoom, menggeser posisi, dan menerapkan crop.</p><button type="button" onClick={()=>setWorkspaceVisible(false)}>Tampilkan area preview penuh</button></div>}
-      {workspaceTab==="media" && <div className="ue-tab-help"><strong>Media & Contact</strong><p>Pilih bagian kontak, WhatsApp, Maps, atau video pada preview untuk mengedit elemen yang tersedia. Pengaturan ini tidak mengubah halaman lain.</p></div>}
+      {workspaceTab==="gallery" && <section className="ue-gallery-manager" aria-label="Kelola galeri">
+        <div className="ue-gallery-manager-heading"><div><strong>Galeri Foto</strong><p>Maksimal 12 foto. Foto dapat dipilih dan diatur melalui Image Editor.</p></div><button type="button" disabled={busy || guideLoading || (Array.isArray(content.gallery) && content.gallery.length >= 12)} onClick={()=>{const index=Array.isArray(content.gallery)?content.gallery.length:0;setActiveField({path:`gallery.${index}`,label:`Foto galeri ${index+1}`,kind:"image"});imageInputRef.current?.click()}}>＋ Tambah Foto</button></div>
+        <div className="ue-gallery-manager-list">{(Array.isArray(content.gallery)?content.gallery:[]).map((item,index)=> <div className="ue-gallery-manager-item" key={`${index}-${String(item)}`}><button type="button" className="ue-gallery-manager-preview" disabled={busy || guideLoading} onClick={()=>{setActiveField({path:`gallery.${index}`,label:`Foto galeri ${index+1}`,kind:"image"});imageInputRef.current?.click()}}>{typeof item === "string" && item ? <img src={item} alt={`Galeri ${index+1}`}/> : <span>＋ Pilih Foto</span>}</button><span>Foto {index+1}</span><button type="button" className="ue-gallery-manager-delete" disabled={busy || guideLoading} onClick={()=>update("gallery",(content.gallery as unknown[]).filter((_,itemIndex)=>itemIndex!==index))}>Hapus</button></div>)}</div>
+        {(!Array.isArray(content.gallery)||content.gallery.length===0) && <p className="ue-tab-help">Belum ada foto galeri. Tambahkan foto untuk menampilkan bagian galeri pada website.</p>}
+      </section>}
+      {workspaceTab==="media" && <section className="ue-media-manager" aria-label="Kontak dan media website">
+        <div className="ue-media-group"><strong>Fitur Tambahan</strong><div className="ue-media-grid">
+          {FEATURE_KEYS.map(({key,label})=><div key={key} className="ue-feature-toggle"><span>{label}</span><button type="button" aria-pressed={featureOn(key)} className={featureOn(key)?"is-on":""} onClick={()=>update("features",{...features,[key]:!featureOn(key)})}>{featureOn(key)?"ON":"OFF"}</button></div>)}
+        </div><small>Fitur yang OFF disembunyikan, tetapi datanya tetap tersimpan dan muncul kembali saat ON.</small></div>
+        <div className="ue-media-group"><strong>Kontak</strong><div className="ue-media-grid">
+          {([["contact.whatsapp","WhatsApp"],["contact.phone","Telepon"],["contact.email","Email"],["contact.website","Website"],["contact.address","Alamat"]] as const).map(([path,name])=><label key={path}>{name}<input value={String(readPath(path)??"")} onChange={e=>updatePath(path,e.target.value)} placeholder={name}/></label>)}
+        </div></div>
+        <div className="ue-media-group"><strong>Media Sosial</strong><div className="ue-media-grid">
+          {([["social.instagram","Instagram"],["social.facebook","Facebook"],["social.tiktok","TikTok"],["social.youtube","YouTube"],["social.linkedin","LinkedIn"],["social.behance","Behance"]] as const).map(([path,name])=>{const platform=path.split(".")[1];const locked=socialLocked && Object.keys(lockedSocials).map(k=>k.toLowerCase()).includes(platform);return <label key={path}>{name}{locked?" · terkunci":""}<input value={String(readPath(path)??"")} disabled={locked} onChange={e=>{if(!locked)updatePath(path,e.target.value)}} placeholder="https://"/></label>})}
+        </div>{socialLocked && <small>Sebagai anggota LPF, media sosial terverifikasi bersifat wajib dan tidak dapat diubah atau dihapus.</small>}</div>
+        <div className="ue-media-group"><strong>Lokasi & Maps</strong><div className="ue-media-grid">
+          {([["location.name","Nama lokasi"],["location.address","Alamat lokasi"],["location.googleMapsUrl","Link Google Maps"],["location.embedUrl","Maps Embed URL"]] as const).map(([path,name])=><label key={path}>{name}<input value={String(readPath(path)??"")} onChange={e=>updatePath(path,e.target.value)} placeholder={name.includes("URL")||name.includes("Link")?"https://":""}/></label>)}
+        </div><small>Maps Embed URL dapat diisi dari Google Maps → Bagikan → Sematkan peta.</small></div>
+        <div className="ue-media-group"><strong>Video / Embed</strong><label>URL YouTube atau video<input value={String(content.youtubeUrl??content.videoUrl??"")} onChange={e=>update("youtubeUrl",e.target.value)} placeholder="https://youtu.be/..."/></label><small>Video akan tampil sebagai embed responsif pada website.</small></div>
+      </section>}
       </div></section>}
     {!workspaceVisible && <button type="button" className="ue-reopen-workspace" onClick={()=>setWorkspaceVisible(true)} aria-label="Buka workspace editor">✎ <span>Editor</span></button>}
     <div className="ue-layout ue-visual-layout">
@@ -372,7 +415,7 @@ export default function UniversalEditor({userId,guide,theme,newPageId="",newPage
           return <button key={section.id} type="button" title={item.label} aria-label={item.label} onClick={()=>{const node=window.document.getElementById(`ue-section-${section.id}`);node?.scrollIntoView({behavior:"smooth",block:"start"})}}><span aria-hidden="true">{item.icon}</span></button>
         })}
       </nav>
-      <section className="ue-preview ue-canvas"><div className="ue-preview-head">AREA EDIT WEBSITE <span>{themeKey} · Klik elemen untuk mengubah</span></div><div className="ue-preview-frame"><UniversalRenderer document={document} editable={selectedGuide==="business-profile"} onSelectField={(path: string, fieldLabel: string, kind: "text" | "image" = "text")=>{setWorkspaceVisible(false);setActiveField({path,label:fieldLabel,kind});if(kind==="image")imageInputRef.current?.click()}}/></div></section>
+      <section className="ue-preview ue-canvas"><div className="ue-preview-head">AREA EDIT WEBSITE <span>{THEME_PRESETS.find(t=>t.key===themeKey)?.name || "Custom"} · Klik elemen untuk mengubah</span></div><div className="ue-preview-frame"><UniversalRenderer document={document} editable={true} onSelectField={(path: string, fieldLabel: string, kind: "text" | "image" = "text")=>{setWorkspaceVisible(false);setActiveField({path,label:fieldLabel,kind});if(kind==="image")imageInputRef.current?.click()}}/></div></section>
     </div>
     {activeField && activeField.kind==="text" && <div className="ue-inline-editor" role="dialog" aria-label={`Edit ${activeField.label}`}><div><strong>{activeField.label}</strong><button type="button" onClick={()=>setActiveField(null)} aria-label="Tutup">×</button></div><textarea autoFocus rows={activeField.path==="introduction"||activeField.path==="about"||activeField.path.includes("description")?4:2} value={String(readPath(activeField.path)??"")} onChange={e=>updatePath(activeField.path,e.target.value)} /><small>Perubahan langsung terlihat pada tampilan website.</small></div>}
     {pendingImage && imagePreviewUrl && activeField && <div className="ue-crop-backdrop" role="dialog" aria-modal="true" aria-label="Atur crop foto">
@@ -394,9 +437,16 @@ export default function UniversalEditor({userId,guide,theme,newPageId="",newPage
        .ue-category-card{display:flex;flex-direction:column;align-items:flex-start;gap:7px;min-width:0;min-height:90px;padding:11px;border:1px solid #41434b;border-radius:9px;background:#22242b;color:#f4f4f5;text-align:left;cursor:pointer}
        .ue-category-card:hover{border-color:#8bba72}.ue-category-card.is-selected{border:2px solid #8bba72;background:#293126;padding:10px}.ue-category-card:disabled{opacity:.6;cursor:wait}
        .ue-category-card strong{font-size:12px}.ue-category-card small{font-size:11px;line-height:1.4;color:#b8bac3}.ue-category-check{display:grid;place-items:center;width:19px;height:19px;border-radius:50%;background:#383b42;color:#d8dbe0}.ue-category-card.is-selected .ue-category-check{background:#8bba72;color:#111}
-       .ue-business-layouts{max-width:1500px;margin:0 auto 18px;padding:16px;border:1px solid #34363d;border-radius:12px;background:#191a20}.ue-business-layouts>div:first-child{display:flex;justify-content:space-between;align-items:baseline;gap:14px}.ue-business-layouts p{margin:5px 0 14px;color:#a1a1aa;font-size:12px}.ue-business-layout-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.ue-business-layout-grid button{min-height:90px;padding:14px;border:1px solid #41434b;border-radius:9px;background:#22242b;color:#f4f4f5;text-align:left;cursor:pointer}.ue-business-layout-grid button:hover,.ue-business-layout-grid button.is-selected{border-color:#8bba72;background:#293126}.ue-business-layout-grid button.is-selected{box-shadow:inset 0 0 0 1px #8bba72}.ue-business-layout-grid strong,.ue-business-layout-grid small{display:block}.ue-business-layout-grid small{margin-top:7px;color:#b8bac3;line-height:1.4}@media(max-width:650px){.ue-business-layouts{padding:12px}.ue-business-layout-grid{grid-template-columns:1fr}.ue-business-layout-grid button{min-height:72px}}
        @media(max-width:900px){.ue-category-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
        @media(max-width:600px){.ue-category-picker{padding:11px;margin:12px auto}.ue-category-grid{display:flex;overflow-x:auto;gap:8px;padding-bottom:6px;scroll-snap-type:x mandatory}.ue-category-card{flex:0 0 190px;scroll-snap-align:start}.ue-category-heading{align-items:flex-start}.ue-category-heading p{max-width:240px}}
+       .ue-services-manager{max-width:1500px;margin:0 auto 14px;padding:16px;border:1px solid #34363d;border-radius:12px;background:#1c1d23;color:#f4f4f5}.ue-service-manager-list{display:grid;gap:10px}.ue-service-manager-item{display:grid;grid-template-columns:110px minmax(0,1fr) auto;gap:12px;align-items:start;padding:10px;border:1px solid #34363d;border-radius:9px}.ue-service-manager-image{width:110px;aspect-ratio:4/3;display:grid;place-items:center;overflow:hidden;border:1px dashed #59634f;border-radius:8px;background:#24262d;color:#d8dbe0;cursor:pointer}.ue-service-manager-image img{width:100%;height:100%;object-fit:cover}.ue-service-manager-item>div{display:grid;gap:8px}.ue-services-manager label{display:grid;gap:5px;color:#c9c9ce;font-size:12px}.ue-services-manager input,.ue-services-manager textarea{width:100%;min-width:0;box-sizing:border-box;padding:9px;border:1px solid #41434b;border-radius:7px;background:#202127;color:#fff;font:inherit}.ue-service-manager-item>button:last-child{margin-top:6px}@media(max-width:560px){.ue-service-manager-item{grid-template-columns:78px minmax(0,1fr);gap:8px}.ue-service-manager-image{width:78px}.ue-service-manager-item>button:last-child{grid-column:2;justify-self:start}}
+       .ue-media-manager{max-width:1500px;margin:0 auto 18px;padding:16px;border:1px solid #34363d;border-radius:12px;background:#1c1d23;color:#f4f4f5;display:grid;gap:18px}.ue-media-group{display:grid;gap:10px}.ue-media-group>strong{font-size:13px;color:#f4f4f5}.ue-media-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.ue-media-manager label{display:flex;flex-direction:column;gap:6px;color:#c9c9ce;font-size:12px;min-width:0}.ue-media-manager input{width:100%;min-width:0;box-sizing:border-box;background:#202127;border:1px solid #41434b;border-radius:7px;padding:10px;color:#fff;font:inherit}.ue-media-manager small{color:#92939b;font-size:11px}.ue-media-group>label{max-width:100%}
+      .ue-feature-toggle{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px;border:1px solid #41434b;border-radius:8px;background:#202127;color:#c9c9ce;font-size:12px}
+      .ue-feature-toggle button{min-width:58px;padding:7px 12px;border:1px solid #41434b;border-radius:7px;background:#252730;color:#c9c9ce;font-weight:700;cursor:pointer}
+      .ue-feature-toggle button.is-on{background:#8bba72;color:#111;border-color:#8bba72}
+       .ue-gallery-manager{max-width:1500px;margin:0 auto 18px;padding:16px;border:1px solid #34363d;border-radius:12px;background:#1c1d23;color:#f4f4f5}
+       .ue-gallery-manager-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}.ue-gallery-manager-heading p{margin:5px 0 0;color:#a1a1aa;font-size:12px}.ue-gallery-manager-heading button{border:1px solid #8bba72;border-radius:8px;padding:10px 14px;background:#8bba72;color:#111;font-weight:700;cursor:pointer}.ue-gallery-manager-heading button:disabled{opacity:.5;cursor:not-allowed}
+       .ue-gallery-manager-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px}.ue-gallery-manager-item{display:flex;flex-direction:column;gap:7px;min-width:0;color:#d8dbe0;font-size:12px}.ue-gallery-manager-preview{display:grid;place-items:center;width:100%;aspect-ratio:4/3;overflow:hidden;border:1px dashed #59634f;border-radius:9px;background:#24262d;color:#d8dbe0;cursor:pointer}.ue-gallery-manager-preview img{width:100%;height:100%;object-fit:cover}.ue-gallery-manager-delete{align-self:flex-start;border:0;background:transparent;color:#fca5a5;font-size:11px;cursor:pointer}
        .ue-style-panel{max-width:1500px;margin:0 auto 18px;padding:16px;border:1px solid #34363d;border-radius:12px;background:#1c1d23}
        .ue-style-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}
        .ue-style-heading p{margin:5px 0 0;color:#a1a1aa;font-size:12px}
@@ -414,7 +464,7 @@ export default function UniversalEditor({userId,guide,theme,newPageId="",newPage
        .ue-background-title small,.ue-overlay-control small{color:#92939b;font-size:11px}
        .ue-background-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
        .ue-upload-background{display:inline-flex;align-items:center;padding:10px 15px;border-radius:7px;background:#8bba72;color:#111;font-weight:700;cursor:pointer}
-       .ue-upload-background input{display:none}
+       .ue-upload-background{border:0;cursor:pointer;font:inherit}
        .ue-background-thumb{width:72px;height:48px;object-fit:cover;border-radius:6px;border:1px solid #555}
        .ue-overlay-control{display:grid!important;grid-template-columns:1fr auto;align-items:center}
        .ue-overlay-control input{grid-column:1/-1;width:100%;accent-color:#8bba72}
@@ -425,7 +475,7 @@ export default function UniversalEditor({userId,guide,theme,newPageId="",newPage
       .ue-crop-heading{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:14px}.ue-crop-heading strong,.ue-crop-heading small{display:block}.ue-crop-heading small{margin-top:5px;color:#a1a1aa;font-size:12px}.ue-crop-heading button{border:0;background:transparent;color:#fff;font-size:28px;cursor:pointer}
       .ue-crop-frame{width:100%;max-height:360px;aspect-ratio:16/9;overflow:hidden;display:grid;place-items:center;background:#090a0d;border:1px solid #555;border-radius:10px;margin-bottom:16px}.ue-crop-frame.is-logo{aspect-ratio:1/1;max-width:280px;margin:0 auto 16px}.ue-crop-frame.is-card{aspect-ratio:4/3}.ue-crop-frame img{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 50%;transform-origin:center;transition:transform .08s linear}.ue-crop-frame.is-logo img{object-fit:contain!important;transform:none!important}
       .ue-crop-control{display:grid;grid-template-columns:1fr auto;gap:8px;margin:12px 0;color:#ddd;font-size:13px}.ue-crop-control input{grid-column:1/-1;width:100%;accent-color:#8bba72}.ue-crop-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}.ue-crop-actions button{border:1px solid #6b805e;border-radius:8px;padding:11px 16px;background:#8bba72;color:#111;font-weight:700;cursor:pointer}.ue-crop-actions .ue-crop-reset{background:transparent;color:#eee;border-color:#555}
-       .ue-notice{max-width:1500px;margin:14px auto;color:#c9e8b7}@media(max-width:900px){.ue-visual-layout{grid-template-columns:1fr!important}.ue-section-nav{position:static;display:flex;flex-direction:row;overflow:auto;width:100%}.ue-section-nav button{flex:0 0 44px;width:44px;height:44px}.ue-top{align-items:flex-start;flex-direction:column}.ue-meta{grid-template-columns:1fr}.ue-layout{grid-template-columns:1fr}.ue-preview{position:static}.ue-shell{padding:16px}.ue-style-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+       .ue-notice{max-width:1500px;margin:14px auto;color:#c9e8b7}@media(max-width:900px){.ue-media-grid{grid-template-columns:1fr}.ue-visual-layout{grid-template-columns:1fr!important}.ue-section-nav{position:static;display:flex;flex-direction:row;overflow:auto;width:100%}.ue-section-nav button{flex:0 0 44px;width:44px;height:44px}.ue-top{align-items:flex-start;flex-direction:column}.ue-meta{grid-template-columns:1fr}.ue-layout{grid-template-columns:1fr}.ue-preview{position:static}.ue-shell{padding:16px}.ue-style-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
       .ue-guide-picker{max-width:1500px;margin:20px auto 0;padding:16px;border:1px solid #34363d;border-radius:12px;background:#191a20}
       .ue-guide-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
       .ue-guide-heading strong{font-size:14px}.ue-guide-heading p{margin:4px 0 0;color:#a1a1aa;font-size:12px}.ue-guide-heading>span{font-size:10px;letter-spacing:.1em;color:#a1a1aa}
@@ -490,9 +540,9 @@ export default function UniversalEditor({userId,guide,theme,newPageId="",newPage
       .ue-persistent-bar{position:sticky;top:0;z-index:120;max-width:none;width:100%;box-sizing:border-box;padding:10px max(18px,calc((100vw - 1500px)/2));margin:-28px 0 14px;background:rgba(16,17,20,.96);border-bottom:1px solid #34363d;backdrop-filter:blur(14px)}
       .ue-persistent-bar .ue-brand h1{font-size:20px;margin:2px 0}.ue-persistent-bar .ue-brand p{font-size:11px;margin:0}.ue-persistent-bar .ue-actions{flex-wrap:nowrap}.ue-persistent-bar .ue-actions button{white-space:nowrap;min-height:40px;padding:9px 13px}.ue-persistent-bar .ue-dashboard{background:#252832;color:#f4f4f5;border-color:#454956}
       .ue-floating-workspace{position:fixed;z-index:110;left:50%;bottom:14px;transform:translateX(-50%);width:min(1100px,calc(100vw - 32px));max-height:60vh;display:flex;flex-direction:column;overflow:hidden;border:1px solid #59616d;border-radius:15px;background:rgba(25,27,33,.97);box-shadow:0 18px 70px #000b;backdrop-filter:blur(18px)}
-      .ue-workspace-tabs{flex:0 0 auto;display:flex;align-items:stretch;gap:5px;padding:8px;border-bottom:1px solid #3c414b}.ue-workspace-tabs button{display:flex;align-items:center;justify-content:center;gap:7px;min-width:76px;padding:9px 13px;border:1px solid transparent;border-radius:9px;background:transparent;color:#cbd0d8;font:inherit;cursor:pointer}.ue-workspace-tabs button span{font-size:18px}.ue-workspace-tabs button small{font-size:11px}.ue-workspace-tabs button.is-active{background:#303b2d;border-color:#718b62;color:#e6f4dc}.ue-workspace-tabs .ue-workspace-hide{margin-left:auto;min-width:38px;font-size:22px}.ue-workspace-body{overflow:auto;padding:4px 14px 12px;overscroll-behavior:contain}.ue-workspace-body .ue-category-picker,.ue-workspace-body .ue-business-layouts,.ue-workspace-body .ue-style-panel{max-width:none;margin:8px 0;padding:10px}.ue-workspace-body .ue-category-heading{margin-bottom:8px}.ue-workspace-body .ue-category-card{min-height:65px}.ue-workspace-body .ue-meta{max-width:none;margin:8px 0;grid-template-columns:1fr 1fr 180px}.ue-tab-help{padding:16px;color:#e7e9ee}.ue-tab-help p{max-width:720px;color:#b7bec9;font-size:13px;line-height:1.55}.ue-tab-help button{border:1px solid #56604e;border-radius:8px;padding:9px 12px;background:#8bba72;color:#111;font-weight:700}.ue-reopen-workspace{position:fixed;z-index:111;left:50%;bottom:14px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:11px 18px;border:1px solid #718b62;border-radius:999px;background:#202a1e;color:#e6f4dc;box-shadow:0 8px 30px #0009;font-weight:700;cursor:pointer}
+      .ue-workspace-tabs{flex:0 0 auto;display:flex;align-items:stretch;gap:5px;padding:8px;border-bottom:1px solid #3c414b}.ue-workspace-tabs button{display:flex;align-items:center;justify-content:center;gap:7px;min-width:76px;padding:9px 13px;border:1px solid transparent;border-radius:9px;background:transparent;color:#cbd0d8;font:inherit;cursor:pointer}.ue-workspace-tabs button span{font-size:18px}.ue-workspace-tabs button small{font-size:11px}.ue-workspace-tabs button.is-active{background:#303b2d;border-color:#718b62;color:#e6f4dc}.ue-workspace-tabs .ue-workspace-hide{margin-left:auto;min-width:38px;font-size:22px}.ue-workspace-body{overflow:auto;padding:4px 14px 12px;overscroll-behavior:contain}.ue-workspace-body .ue-category-picker,.ue-workspace-body .ue-style-panel{max-width:none;margin:8px 0;padding:10px}.ue-workspace-body .ue-category-heading{margin-bottom:8px}.ue-workspace-body .ue-category-card{min-height:65px}.ue-workspace-body .ue-meta{max-width:none;margin:8px 0;grid-template-columns:1fr 1fr 180px}.ue-tab-help{padding:16px;color:#e7e9ee}.ue-tab-help p{max-width:720px;color:#b7bec9;font-size:13px;line-height:1.55}.ue-tab-help button{border:1px solid #56604e;border-radius:8px;padding:9px 12px;background:#8bba72;color:#111;font-weight:700}.ue-reopen-workspace{position:fixed;z-index:111;left:50%;bottom:14px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:11px 18px;border:1px solid #718b62;border-radius:999px;background:#202a1e;color:#e6f4dc;box-shadow:0 8px 30px #0009;font-weight:700;cursor:pointer}
       .ue-layout.ue-visual-layout{display:block!important;max-width:1500px;margin:14px auto 0}.ue-section-nav{display:none!important}.ue-canvas{width:100%;box-sizing:border-box}.ue-preview-frame{max-height:none!important;overflow:visible!important}
-      @media(max-width:720px){.ue-persistent-bar{margin:-16px 0 10px;padding:9px 10px;gap:8px;align-items:center}.ue-persistent-bar .ue-brand h1{font-size:16px}.ue-persistent-bar .ue-brand small{font-size:8px}.ue-persistent-bar .ue-brand p{display:none}.ue-persistent-bar .ue-actions{gap:5px}.ue-persistent-bar .ue-actions button{min-height:37px;padding:7px 8px;font-size:11px}.ue-persistent-bar .ue-actions button span{display:none}.ue-floating-workspace{width:calc(100vw - 16px);bottom:calc(8px + env(safe-area-inset-bottom));max-height:60vh;border-radius:13px}.ue-workspace-tabs{gap:2px;padding:6px}.ue-workspace-tabs button{min-width:0;flex:1;flex-direction:column;gap:2px;padding:7px 3px}.ue-workspace-tabs button span{font-size:17px}.ue-workspace-tabs button small{font-size:9px}.ue-workspace-tabs .ue-workspace-hide{flex:0 0 34px;margin-left:0}.ue-workspace-body{padding:3px 8px 9px}.ue-workspace-body .ue-meta{grid-template-columns:1fr}.ue-category-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ue-category-card{min-height:72px}.ue-category-card small{font-size:10px}.ue-business-layout-grid{grid-template-columns:1fr}.ue-canvas{padding:8px}.ue-preview-frame{min-height:55vh}}
+      @media(max-width:720px){.ue-persistent-bar{margin:-16px 0 10px;padding:9px 10px;gap:8px;align-items:center}.ue-persistent-bar .ue-brand h1{font-size:16px}.ue-persistent-bar .ue-brand small{font-size:8px}.ue-persistent-bar .ue-brand p{display:none}.ue-persistent-bar .ue-actions{gap:5px}.ue-persistent-bar .ue-actions button{min-height:37px;padding:7px 8px;font-size:11px}.ue-persistent-bar .ue-actions button span{display:none}.ue-floating-workspace{width:calc(100vw - 16px);bottom:calc(8px + env(safe-area-inset-bottom));max-height:60vh;border-radius:13px}.ue-workspace-tabs{gap:2px;padding:6px}.ue-workspace-tabs button{min-width:0;flex:1;flex-direction:column;gap:2px;padding:7px 3px}.ue-workspace-tabs button span{font-size:17px}.ue-workspace-tabs button small{font-size:9px}.ue-workspace-tabs .ue-workspace-hide{flex:0 0 34px;margin-left:0}.ue-workspace-body{padding:3px 8px 9px}.ue-workspace-body .ue-meta{grid-template-columns:1fr}.ue-category-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ue-category-card{min-height:72px}.ue-category-card small{font-size:10px}.ue-canvas{padding:8px}.ue-preview-frame{min-height:55vh}}
       @media(max-width:380px){
         .ue-shell{padding-left:9px;padding-right:9px}
         .ue-top h1{font-size:21px}

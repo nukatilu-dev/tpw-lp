@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import { getLandingPageHostname } from "@/lib/domain"
+import { createClient } from "@/lib/supabase/client"
 
 type LandingPage = {
   id: string
@@ -32,6 +33,84 @@ type ProfileInfo = {
   display_name: string | null
   whatsapp_phone: string | null
   whatsapp_opt_in: boolean
+}
+
+type MemberRow = {
+  user_id: string
+  email: string
+  display_name: string | null
+  membership_type: string
+  membership_status: string
+  referral_rate: number
+  referral_code: string | null
+  whatsapp_phone: string | null
+  whatsapp_opt_in: boolean
+  social_count: number
+  joined_at: string
+}
+
+type LpfApplicationRow = {
+  application_id: string
+  user_id: string
+  email: string
+  display_name: string | null
+  status: string
+  note: string | null
+  decision_note: string | null
+  created_at: string
+  reviewed_at: string | null
+  socials: { platform: string; url: string; handle: string | null; locked: boolean }[]
+}
+
+type ReferrerRow = {
+  user_id: string
+  email: string
+  display_name: string | null
+  referral_code: string | null
+  referred_count: number
+  total_commission: number
+  pending_commission: number
+  paid_commission: number
+}
+
+type PayoutRow = {
+  id: string
+  user_id: string
+  email: string
+  display_name: string | null
+  amount: number
+  method: string
+  destination: string
+  holder: string | null
+  status: string
+  note: string | null
+  created_at: string
+  processed_at: string | null
+}
+
+type SettingRow = {
+  key: string
+  value: Record<string, unknown>
+  description: string | null
+  updated_at: string
+}
+
+type PaymentQueueRow = {
+  payment_id: string
+  order_id: string
+  user_id: string
+  email: string
+  display_name: string | null
+  page_title: string | null
+  amount: number
+  duration_months: number
+  plan_status: string | null
+  order_status: string
+  payment_status: string
+  proof_path: string | null
+  submitted_at: string
+  reviewed_at: string | null
+  rejection_note: string | null
 }
 
 type Filter =
@@ -67,27 +146,55 @@ const actionNames: Record<string, string> = {
   taken_down: "Melakukan takedown",
 }
 
+const formatIdr = (value: number) =>
+  new Intl.NumberFormat("id-ID", {
+    style: "currency",
+    currency: "IDR",
+    maximumFractionDigits: 0,
+  }).format(value || 0)
+
 export default function AdminClient({
   adminName,
   adminEmail,
   pages,
   logs,
   profiles,
+  stats,
+  members,
+  lpfApplications,
+  referrers,
+  payouts,
+  settings,
+  payments,
+  proofUrls,
 }: {
   adminName: string
   adminEmail: string
   pages: LandingPage[]
   logs: AuditLog[]
   profiles: Record<string, ProfileInfo>
+  stats: Record<string, number>
+  members: MemberRow[]
+  lpfApplications: LpfApplicationRow[]
+  referrers: ReferrerRow[]
+  payouts: PayoutRow[]
+  settings: SettingRow[]
+  payments: PaymentQueueRow[]
+  proofUrls: Record<string, string>
 }) {
   const router = useRouter()
-  const [tab, setTab] = useState<"pages" | "guides" | "logs">("pages")
+  const [tab, setTab] = useState<
+    "dashboard" | "pages" | "payments" | "membership" | "lpf" | "referral" | "guides" | "settings" | "logs"
+  >("pages")
   const [filter, setFilter] = useState<Filter>("pending_review")
   const [search, setSearch] = useState("")
   const [templateFilter, setTemplateFilter] = useState("all")
   const [reasons, setReasons] = useState<Record<string, string>>({})
   const [busyId, setBusyId] = useState<string | null>(null)
   const [notice, setNotice] = useState("")
+  const [memberBusy, setMemberBusy] = useState<string | null>(null)
+  const [lpfBusy, setLpfBusy] = useState<string | null>(null)
+  const [payoutBusy, setPayoutBusy] = useState<string | null>(null)
 
   const counts = useMemo(
     () => ({
@@ -213,6 +320,97 @@ export default function AdminClient({
     }
   }
 
+  async function setMembership(userId: string, type: "lp" | "lpf") {
+    setMemberBusy(userId)
+    setNotice("Memperbarui keanggotaan...")
+    try {
+      const { error } = await createClient()
+        .rpc("admin_set_membership", { p_user_id: userId, p_type: type })
+      if (error) throw error
+      setNotice(`Keanggotaan diubah ke ${type.toUpperCase()}.`)
+      router.refresh()
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Gagal mengubah keanggotaan.")
+    } finally {
+      setMemberBusy(null)
+    }
+  }
+
+  async function reviewLpf(applicationId: string, approve: boolean) {
+    const reason = approve
+      ? ""
+      : window.prompt("Alasan penolakan pengajuan LPF:") || ""
+    if (!approve && !reason.trim()) return
+
+    setLpfBusy(applicationId)
+    setNotice("Memproses pengajuan LPF...")
+    try {
+      const { error } = await createClient()
+        .rpc("admin_review_lpf_application", {
+          p_application_id: applicationId,
+          p_approve: approve,
+          p_reason: reason.trim() || null,
+        })
+      if (error) throw error
+      setNotice(approve ? "Pengajuan LPF disetujui." : "Pengajuan LPF ditolak.")
+      router.refresh()
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Gagal memproses pengajuan LPF.")
+    } finally {
+      setLpfBusy(null)
+    }
+  }
+
+  async function processPayout(payoutId: string, status: "processing" | "paid" | "rejected") {
+    if (!window.confirm(`Tandai pencairan sebagai "${status}"?`)) return
+    setPayoutBusy(payoutId)
+    setNotice("Memproses pencairan...")
+    try {
+      const { error } = await createClient()
+        .rpc("admin_process_payout", { p_payout_id: payoutId, p_status: status, p_note: null })
+      if (error) throw error
+      setNotice(`Pencairan ditandai: ${status}.`)
+      router.refresh()
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Gagal memproses pencairan.")
+    } finally {
+      setPayoutBusy(null)
+    }
+  }
+
+  async function confirmPayment(paymentId: string) {
+    if (!window.confirm("Konfirmasi pembayaran ini dan aktifkan masa aktif website?")) return
+    setBusyId(paymentId)
+    setNotice("Memverifikasi pembayaran...")
+    try {
+      const { error } = await createClient().rpc("admin_confirm_subscription_payment", { p_payment_id: paymentId })
+      if (error) throw error
+      setNotice("Pembayaran dikonfirmasi. Masa aktif website telah diaktifkan.")
+      router.refresh()
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Gagal mengonfirmasi pembayaran.")
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function rejectPayment(paymentId: string) {
+    const reason = window.prompt("Alasan penolakan pembayaran:") || ""
+    if (!reason.trim()) return
+    setBusyId(paymentId)
+    setNotice("Menolak pembayaran...")
+    try {
+      const { error } = await createClient().rpc("admin_reject_subscription_payment", { p_payment_id: paymentId, p_reason: reason.trim() })
+      if (error) throw error
+      setNotice("Pembayaran ditolak. Pelanggan dapat mengirim ulang bukti.")
+      router.refresh()
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Gagal menolak pembayaran.")
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   return (
     <main className="admin-shell">
       <header className="admin-header">
@@ -244,16 +442,54 @@ export default function AdminClient({
 
       <nav className="admin-tabs" aria-label="Menu Admin">
         <button
+          className={tab === "dashboard" ? "active" : ""}
+          onClick={() => setTab("dashboard")}
+        >
+          Dashboard
+        </button>
+        <button
           className={tab === "pages" ? "active" : ""}
           onClick={() => setTab("pages")}
         >
           Landing Pages <span>{pages.length}</span>
         </button>
         <button
+          className={tab === "membership" ? "active" : ""}
+          onClick={() => setTab("membership")}
+        >
+          Keanggotaan <span>{members.length}</span>
+        </button>
+        <button
+          className={tab === "payments" ? "active" : ""}
+          onClick={() => setTab("payments")}
+        >
+          Orders & Payments{" "}
+          <span>{payments.filter((p) => p.payment_status === "submitted").length}</span>
+        </button>
+        <button
+          className={tab === "lpf" ? "active" : ""}
+          onClick={() => setTab("lpf")}
+        >
+          LPF Verification{" "}
+          <span>{lpfApplications.filter((a) => a.status === "pending").length}</span>
+        </button>
+        <button
+          className={tab === "referral" ? "active" : ""}
+          onClick={() => setTab("referral")}
+        >
+          Referral <span>{referrers.length}</span>
+        </button>
+        <button
           className={tab === "guides" ? "active" : ""}
           onClick={() => setTab("guides")}
         >
           Template Guide
+        </button>
+        <button
+          className={tab === "settings" ? "active" : ""}
+          onClick={() => setTab("settings")}
+        >
+          System Settings
         </button>
         <button
           className={tab === "logs" ? "active" : ""}
@@ -263,7 +499,71 @@ export default function AdminClient({
         </button>
       </nav>
 
-      {tab === "pages" ? (
+      {tab === "dashboard" ? (
+        <section className="admin-workspace">
+          <div className="admin-section-heading">
+            <div>
+              <div className="admin-eyebrow">SYSTEM OVERVIEW</div>
+              <h2>Dashboard</h2>
+            </div>
+            <button className="admin-refresh" onClick={() => router.refresh()}>
+              ↻ Refresh
+            </button>
+          </div>
+
+          <div className="admin-stats">
+            <div><span>TOTAL PENGGUNA</span><strong>{stats.total_users ?? 0}</strong></div>
+            <div><span>ANGGOTA LP</span><strong>{stats.total_lp ?? 0}</strong></div>
+            <div><span>ANGGOTA LPF</span><strong>{stats.total_lpf ?? 0}</strong></div>
+            <div><span>PENGAJUAN LPF</span><strong>{stats.pending_lpf ?? 0}</strong></div>
+          </div>
+          <div className="admin-stats">
+            <div><span>TOTAL WEBSITE</span><strong>{stats.total_websites ?? 0}</strong></div>
+            <div><span>PUBLISHED</span><strong>{stats.published ?? 0}</strong></div>
+            <div><span>DRAFT / REVIEW</span><strong>{stats.draft ?? 0}</strong></div>
+            <div><span>TAKEDOWN</span><strong>{stats.taken_down ?? 0}</strong></div>
+          </div>
+          <div className="admin-stats">
+            <div><span>TRANSAKSI LUNAS</span><strong>{stats.orders_paid ?? 0}</strong></div>
+            <div><span>PENDAPATAN</span><strong>{formatIdr(stats.revenue ?? 0)}</strong></div>
+            <div><span>TOTAL KOMISI</span><strong>{formatIdr(stats.commission_total ?? 0)}</strong></div>
+            <div><span>PENCAIRAN DIMINTA</span><strong>{stats.payouts_requested ?? 0}</strong></div>
+          </div>
+
+          <div className="admin-section-heading" style={{ marginTop: 22 }}>
+            <div>
+              <div className="admin-eyebrow">RECENT ACTIVITY</div>
+              <h2>Aktivitas Terbaru</h2>
+            </div>
+          </div>
+          {logs.length === 0 ? (
+            <div className="admin-empty">
+              <span>✳</span>
+              <h3>Belum ada aktivitas.</h3>
+            </div>
+          ) : (
+            <div className="admin-logs">
+              {logs.slice(0, 8).map((log) => {
+                const actor = log.actor_id ? profiles[log.actor_id] : null
+                return (
+                  <article className="admin-log-row" key={log.id}>
+                    <div className="admin-log-marker" />
+                    <div className="admin-log-main">
+                      <strong>{actionNames[log.action] || log.action}</strong>
+                      <small>
+                        Oleh: {actor?.display_name || "Admin"}
+                        {" · "}
+                        {new Date(log.created_at).toLocaleString("id-ID")}
+                      </small>
+                    </div>
+                    <span className="admin-log-action">{log.action}</span>
+                  </article>
+                )
+              })}
+            </div>
+          )}
+        </section>
+      ) : tab === "pages" ? (
         <section className="admin-workspace">
           <div className="admin-section-heading">
             <div>
@@ -444,6 +744,265 @@ export default function AdminClient({
             </div>
           )}
         </section>
+      ) : tab === "payments" ? (
+        <section className="admin-workspace">
+          <div className="admin-section-heading">
+            <div>
+              <div className="admin-eyebrow">ORDERS & PAYMENTS</div>
+              <h2>Verifikasi Pembayaran</h2>
+              <p className="admin-log-description">
+                Periksa bukti transfer. Konfirmasi akan mengaktifkan masa aktif dan mencatat komisi referral.
+              </p>
+            </div>
+            <button className="admin-refresh" onClick={() => router.refresh()}>↻ Refresh</button>
+          </div>
+
+          {payments.length === 0 ? (
+            <div className="admin-empty"><span>✳</span><h3>Belum ada pembayaran.</h3></div>
+          ) : (
+            <div className="admin-page-list">
+              {payments.map((payment) => {
+                const isBusy = busyId === payment.payment_id
+                return (
+                  <article className="admin-page-card" key={payment.payment_id}>
+                    <div className="admin-page-top">
+                      <div>
+                        <span className={`admin-status ${payment.payment_status === "submitted" ? "status-pending_review" : payment.payment_status === "approved" ? "status-published" : "status-rejected"}`}>
+                          {payment.payment_status}
+                        </span>
+                        <h3>{formatIdr(payment.amount)} · {payment.duration_months} bulan</h3>
+                        <p>{payment.display_name || payment.email} · {payment.page_title || "-"}</p>
+                      </div>
+                      <time>{new Date(payment.submitted_at).toLocaleDateString("id-ID")}</time>
+                    </div>
+
+                    <div className="admin-owner">
+                      <div><small>EMAIL</small><strong>{payment.email}</strong></div>
+                      <div><small>STATUS ORDER</small><strong>{payment.order_status}</strong></div>
+                      <div><small>MASA AKTIF</small><strong>{payment.plan_status || "-"}</strong></div>
+                    </div>
+
+                    {payment.rejection_note && (
+                      <div className="admin-review-note">Catatan: {payment.rejection_note}</div>
+                    )}
+
+                    {payment.proof_path && proofUrls[payment.payment_id] && (
+                      <div className="admin-page-meta">
+                        <a href={proofUrls[payment.payment_id]} target="_blank" rel="noreferrer">Lihat bukti pembayaran ↗</a>
+                      </div>
+                    )}
+
+                    {payment.payment_status === "submitted" && (
+                      <div className="admin-actions">
+                        <button className="admin-button admin-publish" disabled={isBusy} onClick={() => void confirmPayment(payment.payment_id)}>
+                          Konfirmasi
+                        </button>
+                        <button className="admin-button admin-reject" disabled={isBusy} onClick={() => void rejectPayment(payment.payment_id)}>
+                          Tolak
+                        </button>
+                      </div>
+                    )}
+                  </article>
+                )
+              })}
+            </div>
+          )}
+        </section>
+      ) : tab === "membership" ? (
+        <section className="admin-workspace">
+          <div className="admin-section-heading">
+            <div>
+              <div className="admin-eyebrow">MEMBER CONTROL</div>
+              <h2>Keanggotaan</h2>
+              <p className="admin-log-description">
+                Kelola jenis keanggotaan LP / LPF. Perubahan tercatat di Activity Logs.
+              </p>
+            </div>
+            <button className="admin-refresh" onClick={() => router.refresh()}>↻ Refresh</button>
+          </div>
+
+          <input
+            className="admin-search"
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Cari nama, email, referral ID..."
+          />
+
+          {members.length === 0 ? (
+            <div className="admin-empty"><span>✳</span><h3>Belum ada anggota.</h3></div>
+          ) : (
+            <div className="admin-page-list">
+              {members
+                .filter((m) => {
+                  if (!normalizedSearch) return true
+                  return [m.display_name || "", m.email, m.referral_code || ""].join(" ").toLowerCase().includes(normalizedSearch)
+                })
+                .map((m) => (
+                  <article className="admin-page-card" key={m.user_id}>
+                    <div className="admin-page-top">
+                      <div>
+                        <span className={`admin-status ${m.membership_type === "lpf" ? "status-published" : "status-draft"}`}>
+                          {m.membership_type.toUpperCase()}
+                        </span>
+                        <h3>{m.display_name || m.email}</h3>
+                        <p>{m.email}</p>
+                      </div>
+                      <time>{new Date(m.joined_at).toLocaleDateString("id-ID")}</time>
+                    </div>
+                    <div className="admin-owner">
+                      <div><small>REFERRAL ID</small><strong>{m.referral_code || "-"}</strong></div>
+                      <div><small>KOMISI</small><strong>{Math.round(Number(m.referral_rate) * 100)}%</strong></div>
+                      <div><small>MEDIA SOSIAL</small><strong>{m.social_count}</strong></div>
+                    </div>
+                    <div className="admin-actions">
+                      <button
+                        className="admin-button admin-reject"
+                        disabled={memberBusy === m.user_id || m.membership_type === "lp"}
+                        onClick={() => void setMembership(m.user_id, "lp")}
+                      >
+                        Jadikan LP
+                      </button>
+                      <button
+                        className="admin-button admin-publish"
+                        disabled={memberBusy === m.user_id || m.membership_type === "lpf"}
+                        onClick={() => void setMembership(m.user_id, "lpf")}
+                      >
+                        Jadikan LPF
+                      </button>
+                    </div>
+                  </article>
+                ))}
+            </div>
+          )}
+        </section>
+      ) : tab === "lpf" ? (
+        <section className="admin-workspace">
+          <div className="admin-section-heading">
+            <div>
+              <div className="admin-eyebrow">LPF VERIFICATION</div>
+              <h2>Verifikasi LPF</h2>
+              <p className="admin-log-description">
+                Periksa identitas dan kelayakan akun media sosial sebelum menyetujui.
+              </p>
+            </div>
+            <button className="admin-refresh" onClick={() => router.refresh()}>↻ Refresh</button>
+          </div>
+
+          {lpfApplications.length === 0 ? (
+            <div className="admin-empty"><span>✳</span><h3>Belum ada pengajuan LPF.</h3></div>
+          ) : (
+            <div className="admin-page-list">
+              {lpfApplications.map((app) => (
+                <article className="admin-page-card" key={app.application_id}>
+                  <div className="admin-page-top">
+                    <div>
+                      <span
+                        className={`admin-status ${
+                          app.status === "approved" ? "status-published"
+                          : app.status === "rejected" ? "status-rejected"
+                          : "status-pending_review"
+                        }`}
+                      >
+                        {app.status}
+                      </span>
+                      <h3>{app.display_name || app.email}</h3>
+                      <p>{app.email}</p>
+                    </div>
+                    <time>{new Date(app.created_at).toLocaleDateString("id-ID")}</time>
+                  </div>
+
+                  <div className="admin-owner" style={{ flexWrap: "wrap" }}>
+                    {app.socials.length === 0 && <div><small>MEDIA SOSIAL</small><strong>Tidak ada</strong></div>}
+                    {app.socials.map((social, index) => (
+                      <div key={index}>
+                        <small>{social.platform.toUpperCase()}{social.locked ? " · TERKUNCI" : ""}</small>
+                        <a href={social.url} target="_blank" rel="noreferrer">{social.handle || social.url}</a>
+                      </div>
+                    ))}
+                  </div>
+
+                  {app.note && <div className="admin-review-note">Catatan pengaju: {app.note}</div>}
+                  {app.decision_note && <div className="admin-review-note">Keputusan: {app.decision_note}</div>}
+
+                  {app.status === "pending" && (
+                    <div className="admin-actions">
+                      <button className="admin-button admin-publish" disabled={lpfBusy === app.application_id} onClick={() => void reviewLpf(app.application_id, true)}>Approve</button>
+                      <button className="admin-button admin-reject" disabled={lpfBusy === app.application_id} onClick={() => void reviewLpf(app.application_id, false)}>Reject</button>
+                    </div>
+                  )}
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      ) : tab === "referral" ? (
+        <section className="admin-workspace">
+          <div className="admin-section-heading">
+            <div>
+              <div className="admin-eyebrow">REFERRAL MANAGEMENT</div>
+              <h2>Referral</h2>
+              <p className="admin-log-description">
+                Referaler, komisi, dan pencairan. Komisi mengikuti keanggotaan referaler.
+              </p>
+            </div>
+            <button className="admin-refresh" onClick={() => router.refresh()}>↻ Refresh</button>
+          </div>
+
+          <h3 style={{ fontSize: 13, margin: "0 0 10px" }}>Pencairan Komisi</h3>
+          {payouts.length === 0 ? (
+            <div className="admin-empty"><span>✳</span><h3>Belum ada permintaan pencairan.</h3></div>
+          ) : (
+            <div className="admin-page-list">
+              {payouts.map((payout) => (
+                <article className="admin-page-card" key={payout.id}>
+                  <div className="admin-page-top">
+                    <div>
+                      <span className={`admin-status ${payout.status === "paid" ? "status-published" : payout.status === "rejected" ? "status-rejected" : "status-pending_review"}`}>
+                        {payout.status}
+                      </span>
+                      <h3>{formatIdr(payout.amount)}</h3>
+                      <p>{payout.display_name || payout.email} · {payout.method} · {payout.destination}</p>
+                    </div>
+                    <time>{new Date(payout.created_at).toLocaleDateString("id-ID")}</time>
+                  </div>
+                  {(payout.status === "requested" || payout.status === "processing") && (
+                    <div className="admin-actions">
+                      <button className="admin-button admin-publish" disabled={payoutBusy === payout.id} onClick={() => void processPayout(payout.id, "paid")}>Tandai Dibayar</button>
+                      <button className="admin-button admin-withdraw" disabled={payoutBusy === payout.id} onClick={() => void processPayout(payout.id, "processing")}>Proses</button>
+                      <button className="admin-button admin-reject" disabled={payoutBusy === payout.id} onClick={() => void processPayout(payout.id, "rejected")}>Tolak</button>
+                    </div>
+                  )}
+                </article>
+              ))}
+            </div>
+          )}
+
+          <h3 style={{ fontSize: 13, margin: "22px 0 10px" }}>Referaler</h3>
+          {referrers.length === 0 ? (
+            <div className="admin-empty"><span>✳</span><h3>Belum ada referaler.</h3></div>
+          ) : (
+            <div className="admin-page-list">
+              {referrers.map((ref) => (
+                <article className="admin-page-card" key={ref.user_id}>
+                  <div className="admin-page-top">
+                    <div>
+                      <span className="admin-status status-published">{ref.referral_code || "—"}</span>
+                      <h3>{ref.display_name || ref.email}</h3>
+                      <p>{ref.email}</p>
+                    </div>
+                    <time>{ref.referred_count} anggota</time>
+                  </div>
+                  <div className="admin-owner">
+                    <div><small>TOTAL KOMISI</small><strong>{formatIdr(ref.total_commission)}</strong></div>
+                    <div><small>TERSEDIA</small><strong>{formatIdr(ref.pending_commission)}</strong></div>
+                    <div><small>DIBAYARKAN</small><strong>{formatIdr(ref.paid_commission)}</strong></div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
       ) : tab === "guides" ? (
         <section className="admin-workspace">
           <div className="admin-section-heading">
@@ -468,6 +1027,53 @@ export default function AdminClient({
             <a className="admin-refresh" href="/admin/template-guides">
               Lihat dan uji Template Guide ↗
             </a>
+          </div>
+        </section>
+      ) : tab === "settings" ? (
+        <section className="admin-workspace">
+          <div className="admin-section-heading">
+            <div>
+              <div className="admin-eyebrow">SYSTEM SETTINGS</div>
+              <h2>Pengaturan Sistem</h2>
+              <p className="admin-log-description">
+                Nilai JSON yang dipakai sistem: paket layanan, persentase referral, dan syarat LPF.
+              </p>
+            </div>
+            <button className="admin-refresh" onClick={() => router.refresh()}>↻ Refresh</button>
+          </div>
+
+          <div className="admin-page-list">
+            {settings.map((setting) => (
+              <article className="admin-page-card" key={setting.key}>
+                <div className="admin-page-top">
+                  <div>
+                    <span className="admin-status status-draft">{setting.key}</span>
+                    <h3>{setting.description || setting.key}</h3>
+                  </div>
+                  <time>{new Date(setting.updated_at).toLocaleDateString("id-ID")}</time>
+                </div>
+                <textarea
+                  className="admin-setting-editor"
+                  defaultValue={JSON.stringify(setting.value, null, 2)}
+                  onBlur={async (event) => {
+                    const text = event.target.value
+                    try {
+                      const value = JSON.parse(text)
+                      const { error } = await createClient()
+                        .rpc("admin_update_setting", { p_key: setting.key, p_value: value })
+                      if (error) throw error
+                      setNotice(`Pengaturan ${setting.key} disimpan.`)
+                    } catch (error) {
+                      setNotice(error instanceof Error ? error.message : "JSON tidak valid.")
+                    }
+                  }}
+                  rows={Math.min(10, Math.max(3, JSON.stringify(setting.value, null, 2).split("\n").length))}
+                />
+                <small style={{ display: "block", color: "#7d786f", marginTop: 6, fontSize: 10 }}>
+                  Format JSON. Perubahan tersimpan saat kolom kehilangan fokus.
+                </small>
+              </article>
+            ))}
           </div>
         </section>
       ) : (

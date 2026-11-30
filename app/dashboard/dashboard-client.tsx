@@ -333,7 +333,10 @@ export default function DashboardClient({
     { label: "Overview", icon: LayoutDashboard },
     { label: "My Landing Pages", icon: Globe2 },
     { label: "My Orders", icon: FileImage },
-    { label: "Profile", icon: UserRound },
+    { label: "Profile", icon: UserRound, href: "/dashboard/profile" },
+    { label: "Referral Center", icon: Link2, href: "/dashboard/referral" },
+    { label: "Membership", icon: Check, href: "/dashboard/membership" },
+    { label: "Help Center", icon: CircleHelp, href: "/help" },
   ]
 
   return (
@@ -366,22 +369,34 @@ export default function DashboardClient({
         <div className="sidebar-label">WORKSPACE</div>
 
         <nav className="dash-nav" aria-label="Dashboard navigation">
-          {navItems.map(({ label, icon: Icon }) => (
-            <button
-              key={label}
-              className={active === label ? "active" : ""}
-              onClick={() => {
-                setActive(label)
-                setMobileNav(false)
-              }}
-            >
-              <Icon size={18} />
-              {label}
-              {label === "My Landing Pages" && (
-                <span className="nav-count">{pages.length}</span>
-              )}
-            </button>
-          ))}
+          {navItems.map(({ label, icon: Icon, href }) =>
+            href ? (
+              <Link
+                key={label}
+                href={href}
+                className="dash-nav-link"
+                onClick={() => setMobileNav(false)}
+              >
+                <Icon size={18} />
+                {label}
+              </Link>
+            ) : (
+              <button
+                key={label}
+                className={active === label ? "active" : ""}
+                onClick={() => {
+                  setActive(label)
+                  setMobileNav(false)
+                }}
+              >
+                <Icon size={18} />
+                {label}
+                {label === "My Landing Pages" && (
+                  <span className="nav-count">{pages.length}</span>
+                )}
+              </button>
+            )
+          )}
 
           {user.isAdmin && (
             <button

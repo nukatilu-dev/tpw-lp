@@ -16,11 +16,11 @@ const UNIVERSAL_KEYS: TemplateKey[] = [
 ]
 
 const DEFAULT_THEMES: Record<TemplateKey, ThemeKey> = {
-  "business-profile": "botanical",
-  "personal-cv": "expedition",
-  "digital-menu": "coffeehouse",
-  "product-catalog": "showcase",
-  "creative-portfolio": "editorial",
+  "business-profile": "light",
+  "personal-cv": "dark",
+  "digital-menu": "dark",
+  "product-catalog": "light",
+  "creative-portfolio": "colorful",
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -67,6 +67,24 @@ export default async function EditLandingPage({
     ? meta.themeKey
     : DEFAULT_THEMES[templateKey]) as ThemeKey
 
+  const [membershipResult, socialsResult] = await Promise.all([
+    supabase.rpc("get_my_membership"),
+    supabase
+      .from("social_accounts")
+      .select("platform, url, locked")
+      .eq("user_id", user.id)
+      .eq("locked", true),
+  ])
+
+  const membership = Array.isArray(membershipResult.data)
+    ? membershipResult.data[0]
+    : membershipResult.data
+  const socialLocked = (membership?.membership_type as string) === "lpf"
+  const lockedSocials: Record<string, string> = {}
+  for (const social of socialsResult.data || []) {
+    lockedSocials[social.platform] = social.url
+  }
+
   // Semua website lama dan baru masuk ke satu Universal WYSIWYG Editor.
   // Konten lama tetap dipertahankan; UniversalEditor dan mapper menangani
   // konversi tampilan berdasarkan template_key.
@@ -75,6 +93,8 @@ export default async function EditLandingPage({
       userId={user.id}
       guide={templateKey}
       theme={theme}
+      socialLocked={socialLocked}
+      lockedSocials={lockedSocials}
       initialPage={{
         id: page.id,
         title: page.title,

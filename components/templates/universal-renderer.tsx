@@ -77,18 +77,17 @@ function SectionContent({ section, editable = false, onSelectField, imageFrames 
       return (
         <header id={`ue-section-${section.id}`} className="tpw-section-header" style={{ backgroundColor: "var(--tpw-header-background)", color: "var(--tpw-header-text)" }}>
           <div className="tpw-header-brand">
-            {text(content.logo) ? <span className="tpw-header-logo-frame" {...edit("images.logo", "Logo bisnis", "image")}><img className="tpw-header-logo" src={text(content.logo)} alt="Logo bisnis" style={frame("images.logo", "contain")} /></span> : editable ? <button type="button" className="tpw-logo-placeholder" {...edit("images.logo", "Logo bisnis", "image")}>＋ Logo</button> : null}
-            {text(content.photo) && <img className="tpw-header-avatar" src={text(content.photo)} alt="" />}
+            {text(content.logo) ? <span className="tpw-header-logo-frame" {...edit(text(content.logoPath) || "images.logo", "Logo", "image")}><img className="tpw-header-logo" src={text(content.logo)} alt="Logo" style={frame(text(content.logoPath) || "images.logo", "contain")} /></span> : editable && text(content.logoPath) ? <button type="button" className="tpw-logo-placeholder" {...edit(text(content.logoPath), "Logo", "image")}>＋ Logo</button> : null}
+            {text(content.photo) && <img className="tpw-header-avatar" src={text(content.photo)} alt="" {...edit(text(content.photoPath) || "photo", "Foto profil", "image")} />}
             <div>
-              <strong {...edit("businessName", "Nama bisnis")}>{text(content.name)}</strong>
+              <strong {...edit(text(content.namePath) || "businessName", "Nama / Identitas")}>{text(content.name)}</strong>
               {text(content.profession) && <span>{text(content.profession)}</span>}
             </div>
           </div>
           <nav className="tpw-header-nav" aria-label="Navigasi website">
-            <a href="#ue-section-about">Tentang</a>
-            <a href="#ue-section-services">Layanan</a>
-            <a href="#ue-section-gallery">Galeri</a>
-            <a href="#ue-section-contact">Kontak</a>
+            {records(content.nav).map((item, index) => (
+              <a key={index} href={`#ue-section-${text(item.href)}`}>{text(item.label)}</a>
+            ))}
           </nav>
         </header>
       )
@@ -101,14 +100,14 @@ function SectionContent({ section, editable = false, onSelectField, imageFrames 
         >
           <div className="tpw-hero-copy">
             <p className="tpw-hero-eyebrow">{text(content.eyebrow)}</p>
-            <h1 {...edit("headline", "Headline")}>{text(content.title)}</h1>
-            {text(content.subtitle) && <h2 {...edit("tagline", "Tagline")}>{text(content.subtitle)}</h2>}
-            {text(content.introduction) && <p className="tpw-hero-intro" {...edit("introduction", "Deskripsi hero")}>{text(content.introduction)}</p>}
+            <h1 {...edit(text(content.titlePath) || "headline", "Judul utama")}>{text(content.title)}</h1>
+            {text(content.subtitle) && <h2 {...edit(text(content.subtitlePath) || "tagline", "Subjudul")}>{text(content.subtitle)}</h2>}
+            {text(content.introduction) && <p className="tpw-hero-intro" {...edit(text(content.introductionPath) || "introduction", "Deskripsi utama")}>{text(content.introduction)}</p>}
           </div>
           {text(content.image) ? (
-            <span {...edit("images.background", "Foto utama", "image", "tpw-hero-image-frame")}><img className="tpw-hero-image tpw-editable-image" src={text(content.image)} alt="Foto utama" style={frame("images.background")} /></span>
-          ) : editable ? (
-            <button type="button" className="tpw-image-placeholder" {...edit("images.background", "Foto utama", "image")}>＋ Tambahkan foto utama</button>
+            <span {...edit(text(content.imagePath) || "images.hero", "Foto utama", "image", "tpw-hero-image-frame")}><img className="tpw-hero-image tpw-editable-image" src={text(content.image)} alt="Foto utama" style={frame(text(content.imagePath) || "images.hero")} /></span>
+          ) : editable && text(content.imagePath) ? (
+            <button type="button" className="tpw-image-placeholder" {...edit(text(content.imagePath), "Foto utama", "image")}>＋ Tambahkan foto utama</button>
           ) : null}
         </section>
       )
@@ -116,8 +115,8 @@ function SectionContent({ section, editable = false, onSelectField, imageFrames 
     case "about":
       return (
         <section id={`ue-section-${section.id}`} className="tpw-section tpw-about">
-          <h2 {...edit("aboutTitle", "Judul tentang kami")}>{text(content.title) || "Tentang Kami"}</h2>
-          <p {...edit("about", "Cerita bisnis")}>{text(content.description)}</p>
+          <h2 {...(text(content.titlePath) ? edit(text(content.titlePath), "Judul bagian") : {})}>{text(content.title) || "Tentang Kami"}</h2>
+          <p {...edit(text(content.descriptionPath) || "about", "Deskripsi profil")}>{text(content.description)}</p>
         </section>
       )
 
@@ -159,7 +158,7 @@ function SectionContent({ section, editable = false, onSelectField, imageFrames 
                     <strong>{text(item.name)}</strong>
                     {text(item.description) && <p>{text(item.description)}</p>}
                     {formatPrice(item.price) && <span>{formatPrice(item.price)}</span>}
-                    {text(item.image) && <img src={text(item.image)} alt={text(item.name)} loading="lazy" style={frame(`products.${index}.image`)} />}
+                    {text(item.image) ? <div className="tpw-product-image-frame"><img src={text(item.image)} alt={text(item.name)} loading="lazy" style={frame(`categories.${index}.items.${itemIndex}.image`)} {...edit(`categories.${index}.items.${itemIndex}.image`, `Foto menu ${itemIndex + 1}`, "image")} /></div> : editable ? <button type="button" className="tpw-card-image-placeholder" {...edit(`categories.${index}.items.${itemIndex}.image`, `Foto menu ${itemIndex + 1}`, "image")}>＋ Foto menu</button> : null}
                   </div>
                 ))}
               </article>
@@ -195,8 +194,8 @@ function SectionContent({ section, editable = false, onSelectField, imageFrames 
           <div className="tpw-section-grid">
             {records(content.items).map((item, index) => (
               <article key={index} className="tpw-section-card">
-                {text(item.image) && <img src={text(item.image)} alt="" loading="lazy" />}
-                <h3>{text(item.title) || text(item.position) || text(item.institution)}</h3>
+                {text(item.image) ? <img src={text(item.image)} alt="" loading="lazy" {...edit(`${section.type}.${index}.image`, `Foto ${title.toLowerCase()} ${index + 1}`, "image")} /> : editable && section.type === "projects" ? <button type="button" className="tpw-card-image-placeholder" {...edit(`projects.${index}.image`, `Foto proyek ${index + 1}`, "image")}>＋ Foto proyek</button> : null}
+                <h3 {...(section.type === "projects" ? edit(`projects.${index}.title`, `Judul proyek ${index + 1}`) : {})}>{text(item.title) || text(item.position) || text(item.institution)}</h3>
                 {text(item.category) && <p>{text(item.category)}</p>}
                 {text(item.company) && <p>{text(item.company)}</p>}
                 {text(item.degree) && <p>{text(item.degree)}</p>}
@@ -223,29 +222,63 @@ function SectionContent({ section, editable = false, onSelectField, imageFrames 
         </section>
       )
 
-    case "contact":
+    case "contact": {
+      const social = content.social && typeof content.social === "object" && !Array.isArray(content.social)
+        ? content.social as Record<string, unknown> : {}
+      const contactLabel: Record<string, string> = {
+        whatsapp: "WhatsApp", phone: "Telepon", email: "Email", address: "Alamat",
+        website: "Website", linkedin: "LinkedIn", instagram: "Instagram",
+        facebook: "Facebook", youtube: "YouTube", tiktok: "TikTok",
+      }
+      const contactHref = (key: string, value: string) => {
+        if (key === "email") return `mailto:${value}`
+        if (key === "whatsapp") return `https://wa.me/${value.replace(/[^0-9]/g, "")}`
+        if (key === "phone") return `tel:${value.replace(/[^0-9+]/g, "")}`
+        if (/^(website|instagram|facebook|youtube|tiktok|linkedin)$/i.test(key))
+          return /^https?:\/\//i.test(value) ? value : `https://${value}`
+        return ""
+      }
       return (
         <section id={`ue-section-${section.id}`} className="tpw-section tpw-contact">
           <h2>Hubungi Kami</h2>
           <div className="tpw-contact-list">
-            {Object.entries(content).map(([key, value]) => {
+            {Object.entries(content).filter(([key]) => key !== "social").map(([key, value]) => {
               if (typeof value !== "string" || !value.trim()) return null
-              return <p key={key}><strong>{key}: </strong>{value}</p>
+              const href = contactHref(key.toLowerCase(), value.trim())
+              return <p key={key}><strong>{contactLabel[key.toLowerCase()] || key}: </strong>{href ? <a href={href} target={href.startsWith("http") ? "_blank" : undefined} rel="noreferrer">{value}</a> : value}</p>
+            })}
+            {Object.entries(social).map(([key, value]) => {
+              if (typeof value !== "string" || !value.trim()) return null
+              const href = contactHref(key.toLowerCase(), value.trim())
+              return <p key={`social-${key}`}><strong>{contactLabel[key.toLowerCase()] || key}: </strong>{href ? <a href={href} target="_blank" rel="noreferrer">{value}</a> : value}</p>
             })}
           </div>
         </section>
       )
+    }
 
-    case "location":
+    case "location": {
+      const mapUrl = text(content.googleMapsUrl) || text(content.mapUrl)
+      const embedUrl = text(content.embedUrl)
       return (
-        <section id={`ue-section-${section.id}`} className="tpw-section">
+        <section id={`ue-section-${section.id}`} className="tpw-section tpw-location">
           <h2>Lokasi</h2>
           {text(content.areaName) && <p>{text(content.areaName)}</p>}
-          {text(content.googleMapsUrl) && (
-            <a href={text(content.googleMapsUrl)} target="_blank" rel="noreferrer">Lihat lokasi</a>
-          )}
+          {embedUrl.startsWith("https://www.google.com/maps/embed") && <div className="tpw-map-frame"><iframe src={embedUrl} title="Peta lokasi" loading="lazy" referrerPolicy="no-referrer-when-downgrade" allowFullScreen /></div>}
+          {mapUrl && <a href={mapUrl} target="_blank" rel="noreferrer">Lihat lokasi di Google Maps</a>}
         </section>
       )
+    }
+
+    case "video": {
+      const rawUrl = text(content.url).trim()
+      const youtubeId = rawUrl.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?.*v=|embed\/|shorts\/))([A-Za-z0-9_-]{6,})/)?.[1]
+      const vimeoId = rawUrl.match(/vimeo\.com\/(?:video\/)?([0-9]{6,})/)?.[1]
+      const embedUrl = youtubeId ? `https://www.youtube-nocookie.com/embed/${youtubeId}`
+        : vimeoId ? `https://player.vimeo.com/video/${vimeoId}` : ""
+      if (!embedUrl) return null
+      return <section id={`ue-section-${section.id}`} className="tpw-section tpw-video"><h2>Video</h2><div className="tpw-video-frame"><iframe src={embedUrl} title="Video" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen /></div></section>
+    }
 
     default:
       return null
@@ -255,6 +288,7 @@ function SectionContent({ section, editable = false, onSelectField, imageFrames 
 export default function UniversalRenderer({ document, editable = false, onSelectField }: Props) {
   const theme = document.theme
   const themeKey = document.themeKey
+  const backgroundCrop = document.imageFrames?.["theme.backgroundImage"]
   const style = {
     "--tpw-primary": theme.primary || "#173f35",
     "--tpw-accent": theme.accent || "#d4a96a",
@@ -262,11 +296,17 @@ export default function UniversalRenderer({ document, editable = false, onSelect
     "--tpw-text": theme.text || "#263247",
     "--tpw-header-background": theme.headerBackground || theme.primary || "#173f35",
     "--tpw-header-text": theme.headerText || "#ffffff",
+    "--tpw-card-background": theme.cardBackground || "#ffffff",
+    "--tpw-footer-background": theme.footerBackground || "transparent",
     "--tpw-hero-overlay": theme.backgroundOverlay || "rgba(20, 30, 25, .58)",
     "--tpw-page-image": theme.backgroundImage ? `url("${theme.backgroundImage}")` : "none",
-    "--tpw-page-overlay": theme.backgroundOverlay || "transparent",
-    "--tpw-page-bg-size": theme.backgroundSize || "cover",
-    "--tpw-page-bg-position": theme.backgroundPosition || "center",
+    "--tpw-page-overlay": "transparent",
+    "--tpw-page-bg-size": backgroundCrop && backgroundCrop.zoom > 1
+      ? `${Math.max(1, Math.min(3, backgroundCrop.zoom)) * 100}%`
+      : theme.backgroundSize || "cover",
+    "--tpw-page-bg-position": backgroundCrop
+      ? `${backgroundCrop.x ?? 50}% ${backgroundCrop.y ?? 50}%`
+      : theme.backgroundPosition || "center",
     "--tpw-page-bg-repeat": theme.backgroundRepeat || "no-repeat",
     fontFamily: theme.fontFamily || "Arial, sans-serif",
     fontStyle: theme.fontStyle === "italic" ? "italic" : "normal",
@@ -274,7 +314,7 @@ export default function UniversalRenderer({ document, editable = false, onSelect
   } as CSSProperties
 
   return (
-    <main className="tpw-universal-site" data-theme={themeKey} data-template={document.templateKey} data-business-layout={document.businessProfileLayout} style={style}>
+    <main className="tpw-universal-site" data-theme={theme.themeVariant || themeKey} data-theme-state={themeKey} data-template={document.templateKey} data-business-layout={document.businessProfileLayout} style={style}>
       {document.sections.filter((section) => section.visible).map((section) => (
         <SectionContent key={section.id} section={section} editable={editable} onSelectField={onSelectField} imageFrames={document.imageFrames} />
       ))}
@@ -342,6 +382,10 @@ export default function UniversalRenderer({ document, editable = false, onSelect
         .tpw-universal-site[data-theme="expedition"] .tpw-section-hero h2{color:#e99a52}
         .tpw-universal-site[data-theme="expedition"] .tpw-section-card{background:#f7f6ef;border-radius:3px 14px 3px 14px}
         .tpw-universal-site[data-theme="expedition"] .tpw-gallery-grid img{height:320px}
+        .tpw-universal-site .tpw-section-card{background:var(--tpw-card-background)}
+        .tpw-universal-site .tpw-universal-footer{background:var(--tpw-footer-background)}
+        .tpw-universal-site .tpw-map-frame,.tpw-universal-site .tpw-video-frame{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;border-radius:14px;background:#111;margin:18px 0}
+        .tpw-universal-site .tpw-map-frame iframe,.tpw-universal-site .tpw-video-frame iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
         /* THEME TEMPLATE: composition and content hierarchy */
         .tpw-universal-site[data-template="business-profile"] .tpw-section-hero{min-height:430px;justify-content:space-between;text-align:left;padding-left:8%;padding-right:8%}
         .tpw-universal-site[data-template="business-profile"] .tpw-hero-copy{max-width:58%}
@@ -451,12 +495,6 @@ export default function UniversalRenderer({ document, editable = false, onSelect
           .tpw-universal-site .tpw-hero-image{width:100%;max-width:100%;max-height:320px;aspect-ratio:16/10;margin-top:20px}
           .tpw-universal-site .tpw-header-logo{flex:0 0 64px!important;width:64px!important;height:64px!important;max-width:64px!important;max-height:64px!important}
         }
-        /* Three Business Profile templates: composition is independent from Theme Style. */
-        .tpw-universal-site[data-template="business-profile"][data-business-layout="corporate-dark"]{--tpw-primary:#121416;--tpw-accent:#e0b54b;--tpw-background:#181a1d;--tpw-text:#f4f1e9;background:#181a1d;color:#f4f1e9}
-        .tpw-universal-site[data-template="business-profile"][data-business-layout="corporate-dark"] .tpw-section-header{padding:20px 8%;background:#101113;border-bottom:1px solid #e0b54b55}.tpw-universal-site[data-template="business-profile"][data-business-layout="corporate-dark"] .tpw-section-hero{min-height:560px;background:linear-gradient(105deg,#101113 48%,#25272a);padding:76px 9%;gap:8%}.tpw-universal-site[data-template="business-profile"][data-business-layout="corporate-dark"] .tpw-hero-copy{max-width:56%}.tpw-universal-site[data-template="business-profile"][data-business-layout="corporate-dark"] .tpw-section-hero h1{font-size:clamp(48px,6.8vw,92px);letter-spacing:-.055em;text-transform:uppercase}.tpw-universal-site[data-template="business-profile"][data-business-layout="corporate-dark"] .tpw-hero-image-frame{width:34%;height:420px;border:1px solid #e0b54b77;border-radius:2px}.tpw-universal-site[data-template="business-profile"][data-business-layout="corporate-dark"] .tpw-section{max-width:none;padding:70px 9%;background:#1d1f22;color:#d7d4cd}.tpw-universal-site[data-template="business-profile"][data-business-layout="corporate-dark"] .tpw-section h2,.tpw-universal-site[data-template="business-profile"][data-business-layout="corporate-dark"] .tpw-section-card h3{color:#f7f3e9}.tpw-universal-site[data-template="business-profile"][data-business-layout="corporate-dark"] .tpw-about{display:grid;grid-template-columns:1fr 1.25fr;gap:70px;text-align:left;max-width:none}.tpw-universal-site[data-template="business-profile"][data-business-layout="corporate-dark"] .tpw-about h2{font-size:clamp(35px,4vw,57px);border:0}.tpw-universal-site[data-template="business-profile"][data-business-layout="corporate-dark"] .tpw-section-card{background:#25272b;border:0;border-top:2px solid #e0b54b;border-radius:0;color:#d7d4cd}.tpw-universal-site[data-template="business-profile"][data-business-layout="corporate-dark"] .tpw-contact{background:#101113}
-        .tpw-universal-site[data-template="business-profile"][data-business-layout="clean-business"]{--tpw-primary:#1d2730;--tpw-accent:#c7853f;--tpw-background:#fff;--tpw-text:#28343d;background:#fff}.tpw-universal-site[data-template="business-profile"][data-business-layout="clean-business"] .tpw-section-header{padding:22px 8%;background:#fff;color:#1d2730;border-bottom:1px solid #e4e7e8}.tpw-universal-site[data-template="business-profile"][data-business-layout="clean-business"] .tpw-section-hero{min-height:600px;padding:70px 8%;align-items:flex-end;text-align:left;background:linear-gradient(0deg,#0c1519cc,transparent 70%),var(--tpw-page-image),linear-gradient(135deg,#71818a,#243139)}.tpw-universal-site[data-template="business-profile"][data-business-layout="clean-business"] .tpw-hero-copy{max-width:780px}.tpw-universal-site[data-template="business-profile"][data-business-layout="clean-business"] .tpw-section-hero h1{font-size:clamp(46px,6vw,82px);letter-spacing:-.055em}.tpw-universal-site[data-template="business-profile"][data-business-layout="clean-business"] .tpw-hero-image-frame{display:block;flex:0 0 38%;width:38%;max-width:460px;height:clamp(300px,32vw,420px);max-height:420px;aspect-ratio:1/1;overflow:hidden}.tpw-universal-site[data-template="business-profile"][data-business-layout="clean-business"] .tpw-section{padding:82px 9%;max-width:1260px;background:#fff}.tpw-universal-site[data-template="business-profile"][data-business-layout="clean-business"] .tpw-about{display:grid;grid-template-columns:42% 1fr;gap:12%;text-align:left;max-width:1120px}.tpw-universal-site[data-template="business-profile"][data-business-layout="clean-business"] .tpw-about h2{font-size:clamp(36px,4vw,58px);border:0}.tpw-universal-site[data-template="business-profile"][data-business-layout="clean-business"] .tpw-section-grid{gap:1px;background:#e6e9ea}.tpw-universal-site[data-template="business-profile"][data-business-layout="clean-business"] .tpw-section-card{border:0;border-radius:0;background:#fff;padding:30px}
-        .tpw-universal-site[data-template="business-profile"][data-business-layout="modern-teal"]{--tpw-primary:#0d5d5a;--tpw-accent:#f2bd68;--tpw-background:#edf5f3;--tpw-text:#153634;background:#edf5f3}.tpw-universal-site[data-template="business-profile"][data-business-layout="modern-teal"] .tpw-section-header{padding:22px 8%;background:#0d5d5a}.tpw-universal-site[data-template="business-profile"][data-business-layout="modern-teal"] .tpw-section-hero{min-height:520px;padding:74px 9%;background:linear-gradient(120deg,#074744,#0e7771)}.tpw-universal-site[data-template="business-profile"][data-business-layout="modern-teal"] .tpw-hero-copy{max-width:52%}.tpw-universal-site[data-template="business-profile"][data-business-layout="modern-teal"] .tpw-section-hero h1{font-size:clamp(45px,6.2vw,80px);letter-spacing:-.06em}.tpw-universal-site[data-template="business-profile"][data-business-layout="modern-teal"] .tpw-hero-image-frame{width:37%;height:390px;border-radius:48% 48% 8px 8px;border:10px solid #ffffff22}.tpw-universal-site[data-template="business-profile"][data-business-layout="modern-teal"] .tpw-section{padding:72px 9%;max-width:1240px;background:#edf5f3}.tpw-universal-site[data-template="business-profile"][data-business-layout="modern-teal"] .tpw-about{max-width:980px;text-align:left}.tpw-universal-site[data-template="business-profile"][data-business-layout="modern-teal"] .tpw-about h2{font-size:clamp(36px,4vw,58px)}.tpw-universal-site[data-template="business-profile"][data-business-layout="modern-teal"] .tpw-section-card{border:0;border-radius:20px;background:#fff;box-shadow:0 16px 35px #0b4a4620}.tpw-universal-site[data-template="business-profile"][data-business-layout="modern-teal"] .tpw-gallery-grid figure{border-radius:2px 28px 2px 28px}
-        @media(max-width:650px){.tpw-universal-site[data-template="business-profile"][data-business-layout] .tpw-section-hero{min-height:auto;padding:56px 6%;gap:28px}.tpw-universal-site[data-template="business-profile"][data-business-layout] .tpw-hero-copy{max-width:none}.tpw-universal-site[data-template="business-profile"][data-business-layout] .tpw-hero-image-frame{width:100%;height:270px}.tpw-universal-site[data-template="business-profile"][data-business-layout] .tpw-about{display:block;padding:48px 6%}.tpw-universal-site[data-template="business-profile"][data-business-layout="clean-business"] .tpw-section-hero{min-height:520px;justify-content:space-between;gap:6%}.tpw-universal-site[data-template="business-profile"][data-business-layout="clean-business"] .tpw-hero-copy{flex:1 1 56%;width:56%;max-width:56%;min-width:0}.tpw-universal-site[data-template="business-profile"][data-business-layout="clean-business"] .tpw-hero-image-frame{flex:0 0 38%;width:38%;max-width:460px;height:clamp(300px,32vw,420px);max-height:420px;aspect-ratio:1/1}.tpw-universal-site[data-template="business-profile"][data-business-layout="clean-business"] .tpw-section{padding:52px 6%}}
         /* Crop V2: clipping belongs to the frame, never to the transformed image. */
         .tpw-universal-site .tpw-header-logo-frame{display:block;flex:0 0 88px;width:88px;height:88px;max-width:88px;max-height:88px;overflow:hidden;position:relative;}
         .tpw-universal-site .tpw-header-logo-frame .tpw-header-logo{display:block!important;width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;object-fit:contain!important;transform:none!important;}
@@ -469,11 +507,31 @@ export default function UniversalRenderer({ document, editable = false, onSelect
           .tpw-universal-site .tpw-hero-image-frame{width:100%;max-width:100%;height:auto;max-height:320px;aspect-ratio:16/10;margin-top:20px;}
           .tpw-universal-site .tpw-hero-image-frame .tpw-hero-image{height:100%!important;}
         }
-        @media(max-width:650px){
-          .tpw-universal-site[data-template="business-profile"][data-business-layout="clean-business"] .tpw-section-hero{min-height:auto!important;justify-content:flex-start!important;flex-direction:column!important;align-items:stretch!important;gap:24px!important}
-          .tpw-universal-site[data-template="business-profile"][data-business-layout="clean-business"] .tpw-hero-copy{width:100%!important;max-width:100%!important;flex:0 0 auto!important}
-          .tpw-universal-site[data-template="business-profile"][data-business-layout="clean-business"] .tpw-hero-image-frame{display:block!important;flex:0 0 auto!important;width:100%!important;max-width:100%!important;height:auto!important;max-height:none!important;aspect-ratio:1/1!important}
-        }
+        /* Theme skin is applied after template composition; it never changes the layout. */
+        .tpw-universal-site[data-theme="dark"]{color:var(--tpw-text);background-color:var(--tpw-background)}
+        .tpw-universal-site[data-theme="dark"] .tpw-section{background:color-mix(in srgb,var(--tpw-background) 94%,#000 6%);color:var(--tpw-text)}
+        .tpw-universal-site[data-theme="dark"] .tpw-section h2,.tpw-universal-site[data-theme="dark"] .tpw-section-card h3{color:var(--tpw-accent)}
+        .tpw-universal-site[data-theme="dark"] .tpw-section-card{background:var(--tpw-card-background);border-color:color-mix(in srgb,var(--tpw-accent) 28%,transparent);color:var(--tpw-text)}
+        .tpw-universal-site[data-theme="dark"] .tpw-section-header{background:var(--tpw-header-background);color:var(--tpw-header-text)}
+        .tpw-universal-site[data-theme="dark"] .tpw-section-hero{background-image:linear-gradient(115deg,color-mix(in srgb,var(--tpw-background) 82%,#000 18%),var(--tpw-primary));color:var(--tpw-text)}
+        .tpw-universal-site[data-theme="dark"] .tpw-contact{background:color-mix(in srgb,var(--tpw-background) 88%,var(--tpw-primary) 12%)}
+        .tpw-universal-site[data-theme="dark"] .tpw-universal-footer{background:var(--tpw-footer-background);color:var(--tpw-text)}
+        .tpw-universal-site[data-theme="light"]{color:var(--tpw-text);background-color:var(--tpw-background)}
+        .tpw-universal-site[data-theme="light"] .tpw-section{background:color-mix(in srgb,var(--tpw-background) 94%,#fff 6%);color:var(--tpw-text)}
+        .tpw-universal-site[data-theme="light"] .tpw-section-card{background:var(--tpw-card-background);border-color:color-mix(in srgb,var(--tpw-primary) 16%,transparent);box-shadow:0 8px 24px color-mix(in srgb,var(--tpw-primary) 7%,transparent)}
+        .tpw-universal-site[data-theme="light"] .tpw-section-header{background:var(--tpw-header-background);color:var(--tpw-header-text)}
+        .tpw-universal-site[data-theme="light"] .tpw-section-hero{background-image:linear-gradient(120deg,var(--tpw-primary),color-mix(in srgb,var(--tpw-primary) 62%,var(--tpw-accent)));color:#fff}
+        .tpw-universal-site[data-theme="light"] .tpw-universal-footer{background:var(--tpw-footer-background);color:var(--tpw-text)}
+        .tpw-universal-site[data-theme="colorful"]{color:var(--tpw-text);background-color:var(--tpw-background)}
+        .tpw-universal-site[data-theme="colorful"] .tpw-section{background:var(--tpw-background);color:var(--tpw-text)}
+        .tpw-universal-site[data-theme="colorful"] .tpw-section h2{color:var(--tpw-primary);border-color:var(--tpw-accent)}
+        .tpw-universal-site[data-theme="colorful"] .tpw-section-card{background:var(--tpw-card-background);border:2px solid var(--tpw-text);border-radius:5px;box-shadow:5px 5px 0 color-mix(in srgb,var(--tpw-text) 80%,transparent)}
+        .tpw-universal-site[data-theme="colorful"] .tpw-section-card h3{color:var(--tpw-primary)}
+        .tpw-universal-site[data-theme="colorful"] .tpw-section-header{background:var(--tpw-header-background);color:var(--tpw-header-text)}
+        .tpw-universal-site[data-theme="colorful"] .tpw-section-hero{background-image:linear-gradient(120deg,var(--tpw-primary),var(--tpw-accent) 58%,var(--tpw-background));color:#171717}
+        .tpw-universal-site[data-theme="colorful"] .tpw-universal-footer{background:var(--tpw-footer-background);color:var(--tpw-header-text)}
+        .tpw-universal-site .tpw-contact-list a{display:inline-flex;align-items:center;gap:6px;padding:7px 11px;margin:3px 4px 3px 0;border:1px solid color-mix(in srgb,var(--tpw-accent) 55%,transparent);border-radius:7px;color:var(--tpw-primary);text-decoration:none}
+        .tpw-universal-site[data-theme="dark"] .tpw-contact-list a{color:var(--tpw-accent)}
       `}</style>
     </main>
   )
