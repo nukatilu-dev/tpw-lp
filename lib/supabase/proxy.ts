@@ -35,8 +35,8 @@ export async function updateSession(request: NextRequest) {
     }
   )
 
-  // Memvalidasi sesi dan memperbarui token bila diperlukan.
-  await supabase.auth.getClaims()
+  // Memvalidasi sesi server dan mempertahankan refresh token/session cookies.
+  await supabase.auth.getUser()
 
   return supabaseResponse
 }

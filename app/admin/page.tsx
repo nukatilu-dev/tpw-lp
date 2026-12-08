@@ -41,6 +41,7 @@ type MemberRow = {
   display_name: string | null
   membership_type: string
   membership_status: string
+  marketing_status: "ON" | "OFF"
   referral_rate: number
   referral_code: string | null
   whatsapp_phone: string | null
@@ -127,6 +128,8 @@ export default async function AdminPage() {
     await supabase.rpc("is_admin")
 
   if (adminError || !isAdmin) redirect("/dashboard")
+  const { data: isOwner, error: ownerError } = await supabase.rpc("tpw_lp_is_owner")
+  if (ownerError) throw new Error(`Gagal memeriksa identitas Owner: ${ownerError.message}`)
 
   const { data: pageRows, error: pageError } = await supabase
     .from("landing_pages")
@@ -155,14 +158,17 @@ export default async function AdminPage() {
   const [
     statsResult,
     membersResult,
+    marketingResult,
     lpfResult,
     referrersResult,
     payoutsResult,
     settingsResult,
     paymentsResult,
+    trialResult,
   ] = await Promise.all([
     supabase.rpc("admin_dashboard_stats"),
     supabase.rpc("admin_list_members"),
+    supabase.rpc("admin_list_marketing_status"),
     supabase.rpc("admin_list_lpf_applications"),
     supabase.rpc("admin_list_referrers"),
     supabase.rpc("admin_list_payouts"),
@@ -171,7 +177,37 @@ export default async function AdminPage() {
       .select("key, value, description, updated_at")
       .order("key", { ascending: true }),
     supabase.rpc("admin_list_payment_queue"),
+    supabase.rpc("tpw_lp_admin_list_trial_status"),
   ])
+
+  for (const [label, result] of [
+    ["statistik", statsResult], ["anggota", membersResult], ["LPF", lpfResult],
+    ["referral", referrersResult], ["payout", payoutsResult],
+    ["pembayaran", paymentsResult], ["trial", trialResult],
+  ] as const) {
+    if (label === "trial" && result.error?.code === "PGRST202") {
+      continue
+    }
+    if (result.error) throw new Error(`Gagal memuat data ${label}: ${result.error.message}`)
+  }
+  if (settingsResult.error) {
+    throw new Error(`Gagal memuat pengaturan sistem: ${settingsResult.error.message}`)
+  }
+
+  const marketingFeatureAvailable = !marketingResult.error
+  if (marketingResult.error && marketingResult.error.code !== "PGRST202") {
+    throw new Error(`Gagal memuat status Marketing: ${marketingResult.error.message}`)
+  }
+
+  const marketingStatusByUser = new Map(
+    ((marketingResult.data || []) as { user_id: string; marketing_status: string }[])
+      .map((row) => [row.user_id, row.marketing_status === "ON" ? "ON" : "OFF"] as const)
+  )
+  const members = ((membersResult.data || []) as Omit<MemberRow, "marketing_status">[])
+    .map((member) => ({
+      ...member,
+      marketing_status: marketingStatusByUser.get(member.user_id) || "OFF",
+    })) as MemberRow[]
 
   const payments = (paymentsResult.data || []) as PaymentQueueRow[]
 
@@ -225,11 +261,20 @@ export default async function AdminPage() {
         "Owner"
       }
       adminEmail={user.email || ""}
+      isOwner={Boolean(isOwner)}
+      trialStatuses={(trialResult.data || []) as {
+        user_id: string
+        trial_started_at: string
+        trial_expires_at: string
+        trial_active: boolean
+        days_remaining: number
+      }[]}
       pages={pages}
       logs={logs}
       profiles={profiles}
       stats={(statsResult.data as Record<string, number>) || {}}
-      members={(membersResult.data || []) as MemberRow[]}
+      members={members}
+      marketingFeatureAvailable={marketingFeatureAvailable}
       lpfApplications={(lpfResult.data || []) as LpfApplicationRow[]}
       referrers={(referrersResult.data || []) as ReferrerRow[]}
       payouts={(payoutsResult.data || []) as PayoutRow[]}

@@ -1,7 +1,20 @@
 import type { UniversalTheme } from "./universal"
+import type { CoreTemplateKey, TemplateKey } from "./registry"
 
 export type PresetThemeKey = "dark" | "light" | "colorful"
 export type ThemeKey = PresetThemeKey | "custom"
+
+export const DEFAULT_TEMPLATE_THEMES: Record<CoreTemplateKey, PresetThemeKey> = {
+  "business-profile": "light",
+  "personal-cv": "dark",
+  "digital-menu": "dark",
+  "product-catalog": "light",
+  "creative-portfolio": "colorful",
+}
+
+export function getDefaultTemplateTheme(key: TemplateKey): PresetThemeKey {
+  return key === "gallery-photo" ? "light" : DEFAULT_TEMPLATE_THEMES[key]
+}
 
 export type ThemePreset = {
   key: PresetThemeKey

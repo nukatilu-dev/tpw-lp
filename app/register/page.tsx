@@ -29,7 +29,7 @@ export default function RegisterPage() {
         password,
         options: {
           data: { full_name: name.trim() },
-          emailRedirectTo: getAuthRedirectUrl("/auth/callback?next=/dashboard"),
+          emailRedirectTo: getAuthRedirectUrl("/auth/confirm?next=/dashboard"),
         },
       })
 

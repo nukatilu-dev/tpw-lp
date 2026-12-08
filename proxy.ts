@@ -3,7 +3,17 @@ import { updateSession } from "@/lib/supabase/proxy"
 import { getLandingPageDomain } from "@/lib/domain"
 
 export async function proxy(request: NextRequest) {
-  const tenant = getLandingPageDomain(request.nextUrl.hostname)
+  const routedTenantHost = request.headers.get("x-tpw-tenant-host")
+  if (
+    request.nextUrl.pathname === "/tenant-runtime" &&
+    routedTenantHost &&
+    getLandingPageDomain(routedTenantHost)
+  ) {
+    return NextResponse.next()
+  }
+
+  const hostname = request.headers.get("host") ?? request.nextUrl.hostname
+  const tenant = getLandingPageDomain(hostname)
 
   if (tenant) {
     if (request.nextUrl.pathname !== "/") {
@@ -13,9 +23,16 @@ export async function proxy(request: NextRequest) {
       )
     }
 
-    return NextResponse.rewrite(
-      new URL("/tenant-runtime", request.url)
-    )
+    const requestHeaders = new Headers(request.headers)
+    requestHeaders.set("x-tpw-tenant-host", hostname)
+
+    return NextResponse.rewrite(new URL("/tenant-runtime", request.url), {
+      request: { headers: requestHeaders },
+    })
+  }
+
+  if (request.nextUrl.pathname === "/tenant-runtime") {
+    return NextResponse.json({ error: "Not Found" }, { status: 404 })
   }
 
   return await updateSession(request)

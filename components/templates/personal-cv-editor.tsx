@@ -189,7 +189,7 @@ export default function PersonalCVEditor({ userId, initialPage = null, newPageId
         <div className="bp-form-heading"><span>01 / IDENTITAS</span><h2>Profil Profesional</h2></div>
         <label style={labelStyle}>Judul website<input style={inputStyle} value={title} onChange={e => setTitle(e.target.value)} /></label>
         <label style={labelStyle}>Alamat subdomain<input style={inputStyle} value={slug} onChange={e => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-"))} /></label>
-        <small>{slug || "alamat"}-lp.tpw.my.id</small>
+        <small>{slug || "alamat"}.tpw.my.id</small>
         <label style={labelStyle}>Nama lengkap<input style={inputStyle} value={content.fullName} onChange={e => update("fullName", e.target.value)} /></label>
         <label style={labelStyle}>Profesi<input style={inputStyle} value={content.profession} onChange={e => update("profession", e.target.value)} /></label>
         <label style={labelStyle}>Headline<textarea style={inputStyle} rows={2} value={content.headline} onChange={e => update("headline", e.target.value)} /></label>
@@ -240,7 +240,7 @@ export default function PersonalCVEditor({ userId, initialPage = null, newPageId
       </section>
 
       <section className="bp-preview">
-        <div className="bp-preview-bar"><span>LIVE PREVIEW</span><span>{slug}-lp.tpw.my.id</span></div>
+        <div className="bp-preview-bar"><span>LIVE PREVIEW</span><span>{slug}.tpw.my.id</span></div>
         <PersonalCVTemplate content={content as unknown as Record<string, unknown>} />
       </section>
     </div>

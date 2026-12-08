@@ -1,11 +1,21 @@
+const RESERVED_TPW_SUBDOMAINS = new Set([
+  "app",
+  "api",
+  "n8n",
+  "portainer",
+  "portal",
+  "waha",
+  "www",
+])
+
 export function getLandingPageHostname(
   slug: string | null | undefined,
   domainType: string | null | undefined
 ): string | null {
   if (!slug) return null
 
-  const suffix = domainType === "lpf" ? "lpf" : "lp"
-  return `${slug}-${suffix}.tpw.my.id`
+  const suffix = domainType === "lpf" ? "-lpf" : ""
+  return `${slug}${suffix}.tpw.my.id`
 }
 
 export function getLandingPageDomain(
@@ -13,15 +23,23 @@ export function getLandingPageDomain(
 ): { slug: string; domainType: "lp" | "lpf" } | null {
   if (!hostname) return null
 
-  const host = hostname.toLowerCase().replace(/\.$/, "")
-  const match = host.match(
-    /^([a-z0-9]+(?:-[a-z0-9]+)*)-(lp|lpf)\.tpw\.my\.id$/
-  )
+  const host = hostname.toLowerCase().replace(/:\d+$/, "").replace(/\.$/, "")
+  const subdomain = host.match(/^([a-z0-9]+(?:-[a-z0-9]+)*)\.tpw\.my\.id$/)?.[1]
 
-  if (!match) return null
+  if (!subdomain || RESERVED_TPW_SUBDOMAINS.has(subdomain)) return null
+
+  const lpfMatch = subdomain.match(/^([a-z0-9]+(?:-[a-z0-9]+)*)-lpf$/)
+  if (lpfMatch) {
+    return { slug: lpfMatch[1], domainType: "lpf" }
+  }
+
+  const legacyLpMatch = subdomain.match(/^([a-z0-9]+(?:-[a-z0-9]+)*)-lp$/)
+  if (legacyLpMatch) {
+    return { slug: legacyLpMatch[1], domainType: "lp" }
+  }
 
   return {
-    slug: match[1],
-    domainType: match[2] as "lp" | "lpf",
+    slug: subdomain,
+    domainType: "lp",
   }
 }

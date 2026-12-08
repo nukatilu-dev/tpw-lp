@@ -41,12 +41,21 @@ type MemberRow = {
   display_name: string | null
   membership_type: string
   membership_status: string
+  marketing_status: "ON" | "OFF"
   referral_rate: number
   referral_code: string | null
   whatsapp_phone: string | null
   whatsapp_opt_in: boolean
   social_count: number
   joined_at: string
+}
+
+type TrialStatusRow = {
+  user_id: string
+  trial_started_at: string
+  trial_expires_at: string
+  trial_active: boolean
+  days_remaining: number
 }
 
 type LpfApplicationRow = {
@@ -118,10 +127,12 @@ type Filter =
   | "published"
   | "draft"
   | "rejected"
+  | "rejected_permanently"
   | "taken_down"
   | "all"
 
-type Action = "publish" | "reject" | "takedown" | "withdraw"
+type Action = "publish" | "reject" | "reject_permanently" | "takedown" | "withdraw"
+type RepairableField = { template_key: string; path: string; label: string; kind: string }
 
 const templateLabels: Record<string, string> = {
   "business-profile": "Business Profile",
@@ -136,6 +147,7 @@ const statusNames: Record<string, string> = {
   pending_review: "Menunggu review",
   published: "Published",
   rejected: "Ditolak",
+  rejected_permanently: "Ditolak permanen",
   taken_down: "Takedown",
 }
 
@@ -143,6 +155,7 @@ const actionNames: Record<string, string> = {
   submitted: "Mengajukan review",
   published: "Menerbitkan landing page",
   rejected: "Menolak pengajuan",
+  rejected_permanently: "Menolak permanen",
   taken_down: "Melakukan takedown",
 }
 
@@ -156,11 +169,14 @@ const formatIdr = (value: number) =>
 export default function AdminClient({
   adminName,
   adminEmail,
+  isOwner,
+  trialStatuses,
   pages,
   logs,
   profiles,
   stats,
   members,
+  marketingFeatureAvailable,
   lpfApplications,
   referrers,
   payouts,
@@ -170,11 +186,14 @@ export default function AdminClient({
 }: {
   adminName: string
   adminEmail: string
+  isOwner: boolean
+  trialStatuses: TrialStatusRow[]
   pages: LandingPage[]
   logs: AuditLog[]
   profiles: Record<string, ProfileInfo>
   stats: Record<string, number>
   members: MemberRow[]
+  marketingFeatureAvailable: boolean
   lpfApplications: LpfApplicationRow[]
   referrers: ReferrerRow[]
   payouts: PayoutRow[]
@@ -190,9 +209,13 @@ export default function AdminClient({
   const [search, setSearch] = useState("")
   const [templateFilter, setTemplateFilter] = useState("all")
   const [reasons, setReasons] = useState<Record<string, string>>({})
+  const [repairFields, setRepairFields] = useState<Record<string, RepairableField[]>>({})
+  const [repairPageId, setRepairPageId] = useState<string | null>(null)
+  const [repairPaths, setRepairPaths] = useState<Record<string, string[]>>({})
   const [busyId, setBusyId] = useState<string | null>(null)
   const [notice, setNotice] = useState("")
   const [memberBusy, setMemberBusy] = useState<string | null>(null)
+  const [marketingBusy, setMarketingBusy] = useState<string | null>(null)
   const [lpfBusy, setLpfBusy] = useState<string | null>(null)
   const [payoutBusy, setPayoutBusy] = useState<string | null>(null)
 
@@ -203,10 +226,14 @@ export default function AdminClient({
       published: pages.filter((p) => p.status === "published").length,
       draft: pages.filter((p) => p.status === "draft").length,
       rejected: pages.filter((p) => p.status === "rejected").length,
+      rejected_permanently: pages.filter((p) => p.status === "rejected_permanently").length,
       taken_down: pages.filter((p) => p.status === "taken_down").length,
     }),
     [pages]
   )
+
+  const expiringTrials = trialStatuses.filter((trial) => trial.trial_active && trial.days_remaining <= 2).length
+  const expiredTrials = trialStatuses.filter((trial) => !trial.trial_active).length
 
   const pageById = useMemo(
     () => Object.fromEntries(pages.map((page) => [page.id, page])),
@@ -260,15 +287,21 @@ export default function AdminClient({
 
   async function runAction(page: LandingPage, action: Action) {
     const reason = (reasons[page.id] || "").trim()
+    const editablePaths = repairPaths[page.id] || []
 
-    if ((action === "reject" || action === "takedown") && !reason) {
+    if ((action === "reject" || action === "reject_permanently" || action === "takedown") && !reason) {
       setNotice("Isi alasan terlebih dahulu.")
+      return
+    }
+    if (action === "reject" && editablePaths.length === 0) {
+      setNotice("Pilih minimal satu field konten yang boleh diperbaiki.")
       return
     }
 
     const labels: Record<Action, string> = {
       publish: "menerbitkan",
       reject: "menolak",
+      reject_permanently: "menolak secara permanen",
       takedown: "menurunkan",
       withdraw: "mengembalikan ke Draft untuk diedit",
     }
@@ -288,6 +321,7 @@ export default function AdminClient({
           pageId: page.id,
           action,
           reason,
+          editablePaths,
         }),
       })
 
@@ -320,6 +354,31 @@ export default function AdminClient({
     }
   }
 
+  async function loadRepairFields(page: LandingPage) {
+    if (repairPageId === page.id) {
+      setRepairPageId(null)
+      return
+    }
+    setBusyId(page.id)
+    try {
+      const { data, error } = await createClient().rpc("admin_list_repairable_fields")
+      if (error) throw error
+      const templateFields = Array.isArray(data)
+        ? (data as RepairableField[]).filter((field) => field.template_key === page.template_key)
+        : []
+      if (templateFields.length === 0) {
+        throw new Error("Tidak ada field perbaikan yang tersedia untuk template ini.")
+      }
+      setRepairFields((current) => ({ ...current, [page.id]: templateFields }))
+      setRepairPageId(page.id)
+      setRepairPaths((current) => ({ ...current, [page.id]: [] }))
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Gagal memuat field perbaikan.")
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   async function setMembership(userId: string, type: "lp" | "lpf") {
     setMemberBusy(userId)
     setNotice("Memperbarui keanggotaan...")
@@ -333,6 +392,24 @@ export default function AdminClient({
       setNotice(error instanceof Error ? error.message : "Gagal mengubah keanggotaan.")
     } finally {
       setMemberBusy(null)
+    }
+  }
+
+  async function setMarketingStatus(userId: string, status: "ON" | "OFF") {
+    setMarketingBusy(userId)
+    setNotice("Memperbarui status Marketing...")
+    try {
+      const { error } = await createClient().rpc("admin_set_marketing_status", {
+        p_user_id: userId,
+        p_status: status,
+      })
+      if (error) throw error
+      setNotice(`Marketing ${status === "ON" ? "diaktifkan" : "dinonaktifkan"}.`)
+      router.refresh()
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Gagal mengubah status Marketing.")
+    } finally {
+      setMarketingBusy(null)
     }
   }
 
@@ -432,6 +509,10 @@ export default function AdminClient({
         <div><span>DRAFT</span><strong>{counts.draft}</strong></div>
         <div><span>TOTAL HALAMAN</span><strong>{counts.all}</strong></div>
       </section>
+
+      <div className="admin-notice" role="status">
+        Pengingat trial: {expiringTrials} akun berakhir dalam 2 hari, {expiredTrials} akun telah berakhir.
+      </div>
 
       {notice && (
         <div className="admin-notice" role="status">
@@ -603,6 +684,7 @@ export default function AdminClient({
                 ["published", "Published", counts.published],
                 ["draft", "Draft", counts.draft],
                 ["rejected", "Ditolak", counts.rejected],
+                ["rejected_permanently", "Ditolak permanen", counts.rejected_permanently],
                 ["taken_down", "Takedown", counts.taken_down],
                 ["all", "Semua", counts.all],
               ] as [Filter, string, number][]
@@ -683,7 +765,7 @@ export default function AdminClient({
                       </div>
                     )}
 
-                    {(page.status === "pending_review" || page.status === "published") && (
+                    {(page.status === "pending_review" || page.status === "published" || page.status === "rejected") && (
                       <div className="admin-actions">
                         <input
                           value={reasons[page.id] || ""}
@@ -695,8 +777,10 @@ export default function AdminClient({
                           }
                           placeholder={
                             page.status === "pending_review"
-                              ? "Alasan penolakan (bila diperlukan)"
-                              : "Alasan takedown"
+                              ? "Alasan penolakan"
+                              : page.status === "rejected"
+                                ? "Alasan penolakan permanen"
+                                : "Alasan takedown"
                           }
                           aria-label="Alasan tindakan admin"
                         />
@@ -713,9 +797,9 @@ export default function AdminClient({
                             <button
                               className="admin-button admin-reject"
                               disabled={isBusy}
-                              onClick={() => runAction(page, "reject")}
+                              onClick={() => void loadRepairFields(page)}
                             >
-                              Reject
+                              {repairPageId === page.id ? "Tutup field perbaikan" : "Reject"}
                             </button>
                             <button
                               className="admin-button admin-withdraw"
@@ -735,6 +819,47 @@ export default function AdminClient({
                           >
                             Takedown
                           </button>
+                        )}
+                        {page.status === "rejected" && (
+                          <button
+                            className="admin-button admin-reject"
+                            disabled={isBusy}
+                            onClick={() => runAction(page, "reject_permanently")}
+                          >
+                            Tolak Permanen
+                          </button>
+                        )}
+                        {page.status === "pending_review" && repairPageId === page.id && (
+                          <div className="admin-repair-fields" role="group" aria-label="Field yang boleh diperbaiki">
+                            <strong>Pilih field konten yang boleh diperbaiki</strong>
+                            <div>
+                              {(repairFields[page.id] || []).map((field) => {
+                                const selected = (repairPaths[page.id] || []).includes(field.path)
+                                return (
+                                  <label key={field.path}>
+                                    <input
+                                      type="checkbox"
+                                      checked={selected}
+                                      onChange={(event) => setRepairPaths((current) => ({
+                                        ...current,
+                                        [page.id]: event.target.checked
+                                          ? [...(current[page.id] || []), field.path]
+                                          : (current[page.id] || []).filter((path) => path !== field.path),
+                                      }))}
+                                    />
+                                    {field.label}
+                                  </label>
+                                )
+                              })}
+                            </div>
+                            <button
+                              className="admin-button admin-reject"
+                              disabled={isBusy || (repairPaths[page.id] || []).length === 0}
+                              onClick={() => runAction(page, "reject")}
+                            >
+                              Konfirmasi Reject
+                            </button>
+                          </div>
                         )}
                       </div>
                     )}
@@ -817,6 +942,11 @@ export default function AdminClient({
               <p className="admin-log-description">
                 Kelola jenis keanggotaan LP / LPF. Perubahan tercatat di Activity Logs.
               </p>
+              {!marketingFeatureAvailable && (
+                <p className="admin-review-note" role="status">
+                  Status Marketing belum tersedia. Migration Marketing perlu diterapkan sebelum status dapat dikelola.
+                </p>
+              )}
             </div>
             <button className="admin-refresh" onClick={() => router.refresh()}>↻ Refresh</button>
           </div>
@@ -845,6 +975,9 @@ export default function AdminClient({
                         <span className={`admin-status ${m.membership_type === "lpf" ? "status-published" : "status-draft"}`}>
                           {m.membership_type.toUpperCase()}
                         </span>
+                        <span className={`admin-status ${marketingFeatureAvailable && m.marketing_status === "ON" ? "status-published" : "status-draft"}`}>
+                          {marketingFeatureAvailable ? `MARKETING ${m.marketing_status}` : "MARKETING BELUM TERSEDIA"}
+                        </span>
                         <h3>{m.display_name || m.email}</h3>
                         <p>{m.email}</p>
                       </div>
@@ -870,6 +1003,17 @@ export default function AdminClient({
                       >
                         Jadikan LPF
                       </button>
+                      <button
+                        className={`admin-button ${m.marketing_status === "ON" ? "admin-reject" : "admin-publish"}`}
+                        disabled={!isOwner || !marketingFeatureAvailable || marketingBusy === m.user_id}
+                        onClick={() => void setMarketingStatus(m.user_id, m.marketing_status === "ON" ? "OFF" : "ON")}
+                        title={isOwner ? "Hanya Owner yang dapat mengubah entitlement Marketing" : "Hanya Owner yang dapat mengubah entitlement Marketing"}
+                      >
+                        {marketingBusy === m.user_id
+                          ? "Menyimpan..."
+                          : m.marketing_status === "ON" ? "Matikan Marketing" : "Aktifkan Marketing"}
+                      </button>
+                      {!isOwner && <small role="note">Perubahan Marketing hanya tersedia untuk Owner.</small>}
                     </div>
                   </article>
                 ))}

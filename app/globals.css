@@ -220,11 +220,32 @@
   gap: 6px;
 }
 
-.domain-row strong {
+.domain-row strong,
+.domain-row .domain-link {
   overflow-wrap: anywhere;
   color: #f3a17c;
   font-size: 12px;
   font-weight: 600;
+}
+
+.domain-row .domain-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  max-width: 100%;
+  text-decoration: none;
+}
+
+.domain-row .domain-link:hover,
+.domain-row .domain-link:focus-visible {
+  color: #ffc39f;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.domain-row .domain-link svg {
+  flex: 0 0 auto;
 }
 
 .domain-row small {

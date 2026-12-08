@@ -719,13 +719,13 @@ export default function BusinessProfileEditor({
                 placeholder="contoh: nama-bisnis"
                 style={{ fontSize: 15, fontWeight: 600, minHeight: 46 }}
               />
-              <span style={{ fontSize: 12, whiteSpace: "nowrap" }}>-lp.tpw.my.id</span>
+              <span style={{ fontSize: 12, whiteSpace: "nowrap" }}>.tpw.my.id</span>
             </div>
 
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
               <span style={{ color: "#a9a198", fontSize: 11 }}>Alamat lengkap</span>
               <strong style={{ color: "#f4eee5", fontSize: 12, overflowWrap: "anywhere" }}>
-                {slug ? `${slug}-lp.tpw.my.id` : "Belum dipilih"}
+                {slug ? `${slug}.tpw.my.id` : "Belum dipilih"}
               </strong>
             </div>
 
@@ -793,7 +793,7 @@ export default function BusinessProfileEditor({
                           }}
                         >
                           <span style={{ overflowWrap: "anywhere", lineHeight: 1.45 }}>
-                            {suggestion}-lp.tpw.my.id
+                            {suggestion}.tpw.my.id
                           </span>
                           <span
                             aria-hidden="true"
@@ -1239,7 +1239,7 @@ export default function BusinessProfileEditor({
           <div className="bp-preview-bar">
             <span>LIVE PREVIEW</span>
             <span>
-              {slug ? `${slug}-lp.tpw.my.id` : "Preview website"}
+              {slug ? `${slug}.tpw.my.id` : "Preview website"}
             </span>
           </div>
           <BusinessProfileTemplate

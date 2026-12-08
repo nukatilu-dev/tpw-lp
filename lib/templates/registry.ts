@@ -1,8 +1,15 @@
+import { LEGACY_GALLERY_PHOTO_MASTER, TEMPLATE_MASTERS } from "./master"
+
 export const TEMPLATE_DEFINITIONS = [
   {
     key: "business-profile",
     name: "Business Profile",
     description: "Website profil bisnis dan usaha.",
+  },
+  {
+    key: "personal-cv",
+    name: "Personal CV",
+    description: "Profil profesional dan riwayat pengalaman.",
   },
   {
     key: "digital-menu",
@@ -12,12 +19,7 @@ export const TEMPLATE_DEFINITIONS = [
   {
     key: "product-catalog",
     name: "Product Catalog",
-    description: "Katalog produk dan koleksi barang.",
-  },
-  {
-    key: "personal-cv",
-    name: "Personal CV",
-    description: "Profil profesional dan riwayat pengalaman.",
+    description: "Katalog produk dengan kategori, foto, harga, dan informasi pemesanan.",
   },
   {
     key: "creative-portfolio",
@@ -26,33 +28,41 @@ export const TEMPLATE_DEFINITIONS = [
   },
 ] as const
 
-export type TemplateKey =
+export type CoreTemplateKey =
   (typeof TEMPLATE_DEFINITIONS)[number]["key"]
 
+export type LegacyTemplateKey = "gallery-photo"
+export type TemplateKey = CoreTemplateKey | LegacyTemplateKey
 
-/** Visual composition owned by each Theme Template. Theme Style only skins it. */
-export const TEMPLATE_DESIGNS = {
-  "business-profile": {
-    hero: "split", section: "editorial", cards: "soft", gallery: "mosaic",
-    description: "Hero foto dan identitas usaha, dilanjutkan cerita, layanan, galeri, dan kontak.",
-  },
-  "personal-cv": {
-    hero: "profile", section: "timeline", cards: "line", gallery: "filmstrip",
-    description: "Identitas personal yang kuat, ringkasan profil, keahlian, pengalaman, dan pendidikan.",
-  },
-  "digital-menu": {
-    hero: "centered", section: "menu", cards: "menu", gallery: "none",
-    description: "Menu berorientasi pemesanan dengan kategori dan daftar hidangan yang mudah dipindai.",
-  },
-  "product-catalog": {
-    hero: "catalog", section: "catalog", cards: "product", gallery: "none",
-    description: "Katalog visual dengan grid produk, harga, kategori, dan kontak pemesanan.",
-  },
-  "creative-portfolio": {
-    hero: "statement", section: "portfolio", cards: "project", gallery: "masonry",
-    description: "Pernyataan kreatif yang kuat dan ruang karya yang menjadi pusat perhatian.",
-  },
-} as const
+export const LEGACY_TEMPLATE_KEYS: LegacyTemplateKey[] = ["gallery-photo"]
+
+type TemplateDesignSummary = {
+  hero: string
+  section: string
+  cards: string
+  gallery: string
+  description: string
+}
+
+function summarizeMaster(master: typeof TEMPLATE_MASTERS[CoreTemplateKey] | typeof LEGACY_GALLERY_PHOTO_MASTER): TemplateDesignSummary {
+  const contentSection = master.layout.sections.find((section) => !["header", "hero", "contact", "video"].includes(section.id))
+  const cardsSection = master.layout.sections.find((section) => ["services", "products", "projects", "benefits"].includes(section.id))
+  const gallerySection = master.layout.sections.find((section) => section.id === "gallery")
+  return {
+    hero: master.layout.hero,
+    section: contentSection?.layout ?? "default",
+    cards: cardsSection?.layout ?? "default",
+    gallery: gallerySection?.layout ?? "none",
+    description: master.identity.purpose,
+  }
+}
+
+export const TEMPLATE_DESIGNS: Record<CoreTemplateKey, TemplateDesignSummary> =
+  Object.fromEntries(Object.entries(TEMPLATE_MASTERS).map(([key, master]) => [key, summarizeMaster(master)])) as Record<CoreTemplateKey, TemplateDesignSummary>
+
+export const LEGACY_TEMPLATE_DESIGNS: Record<LegacyTemplateKey, TemplateDesignSummary> = {
+  "gallery-photo": summarizeMaster(LEGACY_GALLERY_PHOTO_MASTER),
+}
 
 export type TemplateContent = Record<string, unknown>
 
@@ -197,6 +207,24 @@ const DEFAULT_CONTENT: Record<TemplateKey, TemplateContent> = {
     },
   },
 
+  "gallery-photo": {
+    photographerName: "Studio Fotografi TPW",
+    profession: "Photographer & Visual Storyteller",
+    tagline: "Cerita dalam setiap bingkai.",
+    biography: "Studio fotografi yang menghadirkan momen, suasana, dan detail melalui seri foto pilihan.",
+    images: { logo: "", hero: "" },
+    gallery: [],
+    collections: [
+      { title: "Portrait", description: "Potret manusia dan karakter.", image: "" },
+      { title: "Travel", description: "Perjalanan dan suasana lokasi.", image: "" },
+      { title: "Documentary", description: "Cerita nyata dalam bingkai.", image: "" },
+    ],
+    location: { name: "", address: "", googleMapsUrl: "", embedUrl: "" },
+    videoUrl: "",
+    social: { instagram: "", facebook: "", behance: "" },
+    contact: { email: "", phone: "", whatsapp: "", address: "" },
+  },
+
   "creative-portfolio": {
     creatorName: "Nama Kreator",
     profession: "Creative Professional",
@@ -232,6 +260,7 @@ const NAME_TO_KEY: Record<string, TemplateKey> = {
   "Business Profile": "business-profile",
   "Digital Menu": "digital-menu",
   "Product Catalog": "product-catalog",
+  "Gallery Photo": "gallery-photo",
   "Personal CV": "personal-cv",
   "Creative Portfolio": "creative-portfolio",
 }
@@ -245,7 +274,7 @@ export function getTemplateKey(value: string): TemplateKey | null {
 }
 
 export function getTemplateDefinition(key: TemplateKey) {
-  return TEMPLATE_DEFINITIONS.find((template) => template.key === key)!
+  return TEMPLATE_DEFINITIONS.find((template) => template.key === key) ?? null
 }
 
 export function createTemplateContent(

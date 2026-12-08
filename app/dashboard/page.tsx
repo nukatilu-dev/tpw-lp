@@ -12,9 +12,22 @@ export type CustomerLandingPage = {
   domain_type: "lp" | "lpf"
   status: string
   review_note: string | null
+  rejection_editable_paths: string[] | null
   created_at: string
   published_at: string | null
   revision_of: string | null
+  deleted_at: string | null
+}
+
+export type CustomerLifecycleEvent = {
+  id: string
+  landing_page_id: string
+  event_type: string
+  from_status: string | null
+  to_status: string | null
+  reason: string | null
+  changed_paths: string[]
+  created_at: string
 }
 
 export type CustomerOrder = {
@@ -47,6 +60,17 @@ export type CustomerSubscription = {
   expires_at: string
 }
 
+export type CustomerNotification = {
+  id: string
+  landing_page_id: string | null
+  event_type: string
+  title: string
+  message: string
+  target_path: string
+  created_at: string
+  read_at: string | null
+}
+
 export default async function DashboardPage() {
   const supabase = await createClient()
 
@@ -65,6 +89,8 @@ export default async function DashboardPage() {
     ordersResult,
     paymentsResult,
     subscriptionsResult,
+    notificationsResult,
+    lifecycleResult,
   ] = await Promise.all([
     supabase.rpc("is_admin"),
 
@@ -78,11 +104,8 @@ export default async function DashboardPage() {
 
     supabase
       .from("landing_pages")
-      .select(
-        "id, title, template_key, slug, domain_type, status, review_note, created_at, published_at, revision_of"
-      )
+      .select("id, title, template_key, slug, domain_type, status, review_note, rejection_editable_paths, created_at, published_at, revision_of, deleted_at")
       .eq("owner_id", user.id)
-      .is("deleted_at", null)
       .order("created_at", { ascending: false }),
 
     supabase
@@ -103,11 +126,22 @@ export default async function DashboardPage() {
 
     supabase
       .from("subscriptions")
-      .select(
-        "id, landing_page_id, last_order_id, plan_code, status, starts_at, expires_at"
-      )
+      .select("id, landing_page_id, last_order_id, plan_code, status, starts_at, expires_at")
       .eq("user_id", user.id)
       .order("expires_at", { ascending: false }),
+
+    supabase
+      .from("user_notifications")
+      .select("id, landing_page_id, event_type, title, message, target_path, created_at, read_at")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false })
+      .limit(100),
+    supabase
+      .from("landing_page_lifecycle_history")
+      .select("id, landing_page_id, event_type, from_status, to_status, reason, changed_paths, created_at")
+      .eq("owner_id", user.id)
+      .order("created_at", { ascending: false })
+      .limit(500),
   ])
 
   if (pagesResult.error) {
@@ -124,13 +158,17 @@ export default async function DashboardPage() {
     console.error("Dashboard payments:", paymentsResult.error.message)
     throw new Error("Gagal memuat pembayaran Anda.")
   }
-
   if (subscriptionsResult.error) {
-    console.error(
-      "Dashboard subscriptions:",
-      subscriptionsResult.error.message
-    )
+    console.error("Dashboard subscriptions:", subscriptionsResult.error.message)
     throw new Error("Gagal memuat langganan Anda.")
+  }
+  if (notificationsResult.error) {
+    console.error("Dashboard notifications:", notificationsResult.error.message)
+    throw new Error("Gagal memuat notifikasi Anda.")
+  }
+  if (lifecycleResult.error) {
+    console.error("Dashboard lifecycle history:", lifecycleResult.error.message)
+    throw new Error("Gagal memuat riwayat website Anda.")
   }
 
   const name =
@@ -153,9 +191,9 @@ export default async function DashboardPage() {
       pages={(pagesResult.data || []) as CustomerLandingPage[]}
       orders={(ordersResult.data || []) as CustomerOrder[]}
       payments={(paymentsResult.data || []) as CustomerPayment[]}
-      subscriptions={
-        (subscriptionsResult.data || []) as CustomerSubscription[]
-      }
+      subscriptions={(subscriptionsResult.data || []) as CustomerSubscription[]}
+      notifications={(notificationsResult.data || []) as CustomerNotification[]}
+      lifecycleHistory={(lifecycleResult.data || []) as CustomerLifecycleEvent[]}
     />
   )
 }

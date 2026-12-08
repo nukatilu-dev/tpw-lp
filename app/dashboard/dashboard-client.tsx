@@ -2,7 +2,8 @@
 
 import Image from "next/image"
 import Link from "next/link"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
+import { useSearchParams } from "next/navigation"
 import {
   ArrowRight,
   ArrowUpRight,
@@ -10,6 +11,8 @@ import {
   Check,
   ChevronDown,
   CircleHelp,
+  Copy,
+  Download,
   ExternalLink,
   FileImage,
   Globe2,
@@ -24,7 +27,7 @@ import {
 } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { getLandingPageHostname } from "@/lib/domain"
-import type { CustomerLandingPage } from "./page"
+import type { CustomerLandingPage, CustomerLifecycleEvent, CustomerNotification } from "./page"
 
 type CustomerOrder = {
   id: string
@@ -79,12 +82,26 @@ const statusNames: Record<string, string> = {
   pending_review: "Menunggu Review",
   published: "Published",
   rejected: "Perlu Perbaikan",
+  rejected_permanently: "Ditolak Permanen",
   taken_down: "Diturunkan",
+  created: "Draft dibuat",
+  submitted: "Diajukan untuk review",
+  resubmitted: "Diajukan ulang",
+  withdrawn: "Ajuan ditarik",
+  deleted: "Dihapus",
+  content_repaired: "Perbaikan disimpan",
 }
 
-const DRAFT_SLOT_STATUSES = ["draft", "pending_review", "rejected"]
-const MAX_DRAFT_SLOTS = 3
+const MAX_DRAFT_SLOTS = 5
+const MAX_PENDING_SUBMISSIONS = 3
 const TAKEDOWN_CONFIRMATION = "SISA KONTRAK SAYA HANGUS"
+const DASHBOARD_TEMPLATES = [
+  { key: "business-profile", label: "Business Profile", description: "Kenalkan bisnis, layanan, dan cara pelanggan menghubungi Anda." },
+  { key: "personal-cv", label: "Personal CV", description: "Tampilkan profil, pengalaman, keahlian, dan karya." },
+  { key: "digital-menu", label: "Digital Menu", description: "Susun menu, harga, dan jalur pemesanan." },
+  { key: "product-catalog", label: "Product Catalog", description: "Tampilkan produk dan informasi pemesanan." },
+  { key: "creative-portfolio", label: "Creative Portfolio", description: "Sorot karya, proses, dan identitas kreatif." },
+] as const
 
 function formatDate(value: string) {
   return new Date(value).toLocaleDateString("id-ID", {
@@ -105,16 +122,23 @@ export default function DashboardClient({
   orders,
   payments,
   subscriptions,
+  notifications,
+  lifecycleHistory,
 }: {
   user: UserInfo
   pages: CustomerLandingPage[]
   orders: CustomerOrder[]
   payments: CustomerPayment[]
   subscriptions: CustomerSubscription[]
+  notifications: CustomerNotification[]
+  lifecycleHistory: CustomerLifecycleEvent[]
 }) {
+  const searchParams = useSearchParams()
   const [active, setActive] = useState("Overview")
   const [mobileNav, setMobileNav] = useState(false)
   const [toast, setToast] = useState("")
+  const [selectedDomainId, setSelectedDomainId] = useState("")
+  const [notificationItems, setNotificationItems] = useState(notifications)
   // Website yang sudah ditakedown tidak dapat dibuatkan tagihan baru.
   const regularPages = pages.filter(
     (page) => page.domain_type !== "lpf" && page.status !== "taken_down"
@@ -127,22 +151,77 @@ export default function DashboardClient({
 
   const avatar = user.name.trim().charAt(0).toUpperCase() || "U"
 
+  useEffect(() => {
+    setNotificationItems(notifications)
+  }, [notifications])
+
+  useEffect(() => {
+    const tab = searchParams.get("tab")
+    if (tab && ["Overview", "My Landing Pages", "My Domains", "My Orders", "Notification Center"].includes(tab)) {
+      setActive(tab)
+    }
+    const pageId = searchParams.get("page")
+    if (pageId) setSelectedDomainId(pageId)
+    if (searchParams.get("draftLimit") === "1") {
+      setActive("My Landing Pages")
+      setToast("Kuota lima draft aktif sudah penuh. Hapus atau ajukan draft untuk membuka slot.")
+      window.setTimeout(() => setToast(""), 3500)
+    }
+  }, [searchParams])
+
   const counts = useMemo(
     () => ({
-      total: pages.length,
-      published: pages.filter((page) => page.status === "published").length,
-      pending: pages.filter((page) => page.status === "pending_review").length,
-      drafts: pages.filter((page) =>
-        ["draft", "rejected"].includes(page.status)
-      ).length,
-      draftSlotsUsed: pages.filter((page) =>
-        DRAFT_SLOT_STATUSES.includes(page.status)
-      ).length,
+      total: pages.filter((page) => !page.deleted_at).length,
+      published: pages.filter((page) => !page.deleted_at && page.status === "published").length,
+      draft: pages.filter((page) => !page.deleted_at && page.status === "draft").length,
+      pending: pages.filter((page) => !page.deleted_at && page.status === "pending_review").length,
     }),
     [pages]
   )
 
-  const domains = pages.filter((page) => page.slug)
+  const pageGroups = useMemo(
+    () => [
+      {
+        key: "drafts",
+        title: "Draft & perlu perbaikan",
+        description: "Draft dan pengajuan ditolak yang dapat diperbaiki.",
+        pages: pages.filter((page) => !page.deleted_at && ["draft", "rejected"].includes(page.status)),
+      },
+      {
+        key: "submitted",
+        title: "Submitted / menunggu review",
+        description: "Ajuan yang sedang menunggu pemeriksaan Admin.",
+        pages: pages.filter((page) => !page.deleted_at && page.status === "pending_review"),
+      },
+      {
+        key: "history",
+        title: "Riwayat website",
+        description: "Website yang pernah tayang atau sudah diturunkan.",
+        pages: pages.filter((page) =>
+          Boolean(page.deleted_at)
+          || !["draft", "rejected", "pending_review"].includes(page.status)
+        ),
+      },
+    ],
+    [pages]
+  )
+
+  const lifecycleByPage = useMemo(() => {
+    const grouped = new Map<string, CustomerLifecycleEvent[]>()
+    for (const event of lifecycleHistory) {
+      const current = grouped.get(event.landing_page_id) || []
+      current.push(event)
+      grouped.set(event.landing_page_id, current)
+    }
+    return grouped
+  }, [lifecycleHistory])
+
+  const domains = pages.filter((page) => !page.deleted_at && page.slug && page.status === "published")
+  const draftLimitReached = counts.draft >= MAX_DRAFT_SLOTS
+  const selectedDomain = domains.find((page) => page.id === selectedDomainId) || null
+  const selectedDomainAddress = selectedDomain ? getDomain(selectedDomain) : null
+
+  const unreadNotificationCount = notificationItems.filter((item) => !item.read_at).length
 
   async function logout() {
     const supabase = createClient()
@@ -153,6 +232,57 @@ export default function DashboardClient({
   function announce(message: string) {
     setToast(message)
     window.setTimeout(() => setToast(""), 3500)
+  }
+
+  async function markNotificationRead(id: string) {
+    const supabase = createClient()
+    try {
+      const { data, error } = await supabase.rpc("mark_user_notification_read", {
+        p_notification_id: id,
+      })
+      if (error) throw error
+      if (data !== true) {
+        announce("Notifikasi tidak ditemukan atau tidak dapat diperbarui.")
+        return
+      }
+      const readAt = new Date().toISOString()
+      setNotificationItems((current) =>
+        current.map((item) => item.id === id ? { ...item, read_at: readAt } : item)
+      )
+    } catch (error) {
+      console.error("Could not mark notification read", error)
+      announce("Status baca notifikasi gagal diperbarui.")
+    }
+  }
+
+  async function markAllNotificationsRead() {
+    const supabase = createClient()
+    try {
+      const { error } = await supabase.rpc("mark_all_user_notifications_read")
+      if (error) throw error
+      const readAt = new Date().toISOString()
+      setNotificationItems((current) =>
+        current.map((item) => item.read_at ? item : { ...item, read_at: readAt })
+      )
+    } catch (error) {
+      console.error("Could not mark all notifications read", error)
+      announce("Status baca notifikasi gagal diperbarui.")
+    }
+  }
+
+  async function copyDomainAddress(page: CustomerLandingPage) {
+    const address = getDomain(page)
+    if (!address) {
+      announce("Alamat domain belum tersedia.")
+      return
+    }
+    try {
+      await navigator.clipboard.writeText(`https://${address}`)
+      announce("URL website berhasil disalin.")
+    } catch (error) {
+      console.error("Could not copy published domain URL", error)
+      announce("URL tidak dapat disalin. Salin alamat website secara manual.")
+    }
   }
 
   async function createBillingOrder() {
@@ -332,7 +462,9 @@ export default function DashboardClient({
   const navItems = [
     { label: "Overview", icon: LayoutDashboard },
     { label: "My Landing Pages", icon: Globe2 },
+    { label: "My Domains", icon: ExternalLink },
     { label: "My Orders", icon: FileImage },
+    { label: "Notification Center", icon: Bell },
     { label: "Profile", icon: UserRound, href: "/dashboard/profile" },
     { label: "Referral Center", icon: Link2, href: "/dashboard/referral" },
     { label: "Membership", icon: Check, href: "/dashboard/membership" },
@@ -393,6 +525,9 @@ export default function DashboardClient({
                 {label}
                 {label === "My Landing Pages" && (
                   <span className="nav-count">{pages.length}</span>
+                )}
+                {label === "Notification Center" && unreadNotificationCount > 0 && (
+                  <span className="nav-count">{unreadNotificationCount}</span>
                 )}
               </button>
             )
@@ -461,37 +596,41 @@ export default function DashboardClient({
           <div className="topbar-actions">
             <button
               className="icon-button"
-              aria-label="Notifikasi"
-              onClick={() => announce("Belum ada notifikasi baru.")}
+              aria-label={`Notifikasi, ${unreadNotificationCount} belum dibaca`}
+              onClick={() => setActive("Notification Center")}
             >
               <Bell size={18} />
+              {unreadNotificationCount > 0 && (
+                <span aria-hidden="true" className="nav-count">
+                  {unreadNotificationCount}
+                </span>
+              )}
             </button>
             <div className="topbar-avatar">{avatar}</div>
           </div>
         </header>
 
         <div className="dashboard-content">
-          {active === "Overview" || active === "My Landing Pages" ? (
+          {["Overview", "My Landing Pages", "My Domains", "My Orders"].includes(active) ? (
             <>
               <div className="dashboard-greeting">
                 <div>
                   <div className="section-tag">YOUR DIGITAL WORKSPACE</div>
                   <h1>
-                    {active === "Overview" ? (
-                      <>
-                        Welcome back, <span>{user.name}.</span>
-                      </>
-                    ) : (
-                      <>
-                        My Landing <span>Pages.</span>
-                      </>
-                    )}
+                    {active === "Overview" ? <>Welcome back, <span>{user.name}.</span></>
+                      : active === "My Landing Pages" ? <>My Landing <span>Pages.</span></>
+                        : active === "My Domains" ? <>My <span>Domains.</span></>
+                          : <>My <span>Orders.</span></>}
                   </h1>
-                  <p>Kelola website dan identitas digitalmu.</p>
+                  <p>{active === "My Orders"
+                    ? "Kelola tagihan, bukti pembayaran, dan masa aktif."
+                    : active === "My Domains"
+                      ? "Buka, salin, dan unduh QR untuk website yang sudah dipublikasikan."
+                      : "Kelola website dan identitas digitalmu."}</p>
                 </div>
               </div>
 
-              <div className="dashboard-stats">
+              {active === "Overview" && <div className="dashboard-stats">
                 <div className="stat-card">
                   <span>TOTAL LANDING PAGE</span>
                   <strong>{String(counts.total).padStart(2, "0")}</strong>
@@ -510,13 +649,62 @@ export default function DashboardClient({
                 </div>
 
                 <div className="stat-card stat-highlight">
-                  <span>DRAFT & PERLU PERBAIKAN</span>
-                  <strong>{String(counts.drafts).padStart(2, "0")}</strong>
-                  <small>Draft yang bisa dilanjutkan</small>
+                  <span>DRAFT AKTIF</span>
+                  <strong>{String(counts.draft).padStart(2, "0")}</strong>
+                  <small>Maksimal {MAX_DRAFT_SLOTS} draft; ajuan pending dihitung terpisah ({counts.pending}/{MAX_PENDING_SUBMISSIONS})</small>
                 </div>
-              </div>
+              </div>}
 
-              <section className="pages-section">
+              {active === "Overview" && (
+                <section className="template-picker-section" style={{ marginBottom: 28 }}>
+                  <div className="pages-heading">
+                    <div>
+                      <h2>Pilih Template</h2>
+                      <p>Lihat panduan yang tersedia sebelum mulai membuat website.</p>
+                    </div>
+                    <Link href="/dashboard/template-preview" className="page-open page-edit-link">
+                      Semua Template <ArrowUpRight size={16} />
+                    </Link>
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 14 }}>
+                    {DASHBOARD_TEMPLATES.map((template) => (
+                      <article key={template.key} className="stat-card" style={{ minHeight: 150 }}>
+                        <span>TEMPLATE</span>
+                        <strong style={{ fontSize: 20 }}>{template.label}</strong>
+                        <small style={{ whiteSpace: "normal", lineHeight: 1.5 }}>{template.description}</small>
+                        <Link
+                          href={`/dashboard/template-preview?template=${template.key}`}
+                          className="page-open page-edit-link"
+                          style={{ marginTop: 16, width: "fit-content" }}
+                        >
+                          Preview Template <ArrowUpRight size={15} />
+                        </Link>
+                        {draftLimitReached ? (
+                          <button
+                            type="button"
+                            className="page-open page-edit-link"
+                            style={{ marginTop: 8, width: "fit-content" }}
+                            disabled
+                            title="Kuota lima draft aktif sudah penuh"
+                          >
+                            Draft penuh
+                          </button>
+                        ) : (
+                          <Link
+                            href={`/dashboard/editor/new?template=${template.key}`}
+                            className="page-open page-edit-link"
+                            style={{ marginTop: 8, width: "fit-content" }}
+                          >
+                            Gunakan Template <ArrowRight size={15} />
+                          </Link>
+                        )}
+                      </article>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {active === "My Landing Pages" && <section className="pages-section">
                 <div className="pages-heading">
                   <div>
                     <h2>My Landing Pages</h2>
@@ -537,9 +725,26 @@ export default function DashboardClient({
                   </div>
                 ) : (
                   <div className="pages-list">
-                    {pages.map((page) => {
-                      const editable = ["draft", "rejected"].includes(
-                        page.status
+                    {pageGroups.map((group) => (
+                      <section key={group.key} style={{ marginBottom: 24 }}>
+                        <div className="pages-heading">
+                          <div>
+                            <h2>{group.title}</h2>
+                            <p>{group.description}</p>
+                          </div>
+                          <span className="dashboard-review-count">{group.pages.length}</span>
+                        </div>
+                        {group.pages.length === 0 ? (
+                          <p className="domain-empty">Belum ada website pada bagian ini.</p>
+                        ) : (
+                          <div className="pages-list">
+                            {group.pages.map((page) => {
+                      const deleted = Boolean(page.deleted_at)
+                      const editable = !deleted && ["draft", "rejected", "taken_down"].includes(page.status)
+                      const deletable = !deleted && ["draft", "rejected"].includes(page.status)
+                      const pageHistory = lifecycleByPage.get(page.id) || []
+                      const latestSubmission = pageHistory.find((event) =>
+                        ["submitted", "resubmitted"].includes(event.event_type)
                       )
 
                       const domain = getDomain(page)
@@ -576,13 +781,51 @@ export default function DashboardClient({
                                 {domain}
                               </span>
                             )}
+                            {page.review_note && (
+                              <span className="page-date">
+                                Catatan review: {page.review_note}
+                              </span>
+                            )}
+                            {latestSubmission && (
+                              <span className="page-date">
+                                Ajuan terakhir {formatDate(latestSubmission.created_at)}
+                              </span>
+                            )}
+                            {deleted && page.deleted_at && (
+                              <span className="page-date">
+                                Dihapus {formatDate(page.deleted_at)}
+                              </span>
+                            )}
+                            {page.status === "pending_review" && !deleted && (
+                              <span className="page-date">
+                                Sedang diperiksa Admin; status dan hasil review tercatat pada riwayat.
+                              </span>
+                            )}
+                            {pageHistory.length > 0 && (
+                              <details className="page-lifecycle-history">
+                                <summary>Lihat riwayat ({pageHistory.length})</summary>
+                                <ul>
+                                  {pageHistory.map((event) => (
+                                    <li key={event.id}>
+                                      <strong>{statusNames[event.event_type] || event.event_type}</strong>
+                                      {" · "}{formatDate(event.created_at)}
+                                      {event.reason ? ` · ${event.reason}` : ""}
+                                    </li>
+                                  ))}
+                                </ul>
+                              </details>
+                            )}
                           </div>
 
                           <span
                             className={`page-status status-${page.status}`}
                           >
                             <i />
-                            {statusNames[page.status] || page.status}
+                            {deleted
+                              ? "Dihapus"
+                              : page.status === "draft" && page.review_note
+                              ? "Perlu Perbaikan"
+                              : statusNames[page.status] || page.status}
                           </span>
 
                           <div
@@ -595,17 +838,26 @@ export default function DashboardClient({
                               gap: 8,
                             }}
                           >
-                            {editable && (
-                              <>
-                                <Link
-                                  href={`/dashboard/editor/${page.id}`}
-                                  className="page-open page-edit-link"
-                                  aria-label={`Edit ${page.title}`}
-                                  title="Edit Draft"
-                                >
-                                  <span>Edit Draft</span>
-                                  <ArrowUpRight size={17} />
-                                </Link>
+                            {!deleted&&<Link
+                              href={`/dashboard/preview/${page.id}`}
+                              className="page-open page-edit-link"
+                              aria-label={`Preview ${page.title}`}
+                            >
+                              <span>Preview</span>
+                              <ExternalLink size={16} />
+                            </Link>}
+                            {editable && page.status !== "pending_review" && (
+                              <Link
+                                href={`/dashboard/editor/${page.id}`}
+                                className="page-open page-edit-link"
+                                aria-label={`Edit ${page.title}`}
+                                title="Edit website"
+                              >
+                                <span>Edit Website</span>
+                                <ArrowUpRight size={17} />
+                              </Link>
+                            )}
+                            {editable && deletable && (
                                 <button
                                   type="button"
                                   className="page-open page-edit-link page-delete-action"
@@ -614,7 +866,6 @@ export default function DashboardClient({
                                 >
                                   <span>Hapus Draft</span>
                                 </button>
-                              </>
                             )}
 
                             {page.status === "pending_review" && (
@@ -630,17 +881,33 @@ export default function DashboardClient({
                             )}
 
                             {page.status === "published" && (
-                              <button
-                                type="button"
-                                className="page-open page-edit-link page-takedown-action"
-                                onClick={() => takedownWebsite(page)}
-                                title="Nonaktifkan website dan hanguskan sisa kontrak"
-                              >
-                                <span>Takedown Website</span>
-                              </button>
+                              <>
+                                {domain&&<a
+                                  href={`https://${domain}`}
+                                  className="page-open page-edit-link"
+                                  target="_blank"
+                                  rel="noreferrer"
+                                >
+                                  <span>Buka Website</span><ExternalLink size={16}/>
+                                </a>}
+                                <Link
+                                  href={`/dashboard?tab=My%20Domains&page=${page.id}`}
+                                  className="page-open page-edit-link"
+                                >
+                                  Detail Domain
+                                </Link>
+                                <button
+                                  type="button"
+                                  className="page-open page-edit-link page-takedown-action"
+                                  onClick={() => takedownWebsite(page)}
+                                  title="Nonaktifkan website dan hanguskan sisa kontrak"
+                                >
+                                  <span>Takedown Website</span>
+                                </button>
+                              </>
                             )}
 
-                            {page.status === "taken_down" && (
+                            {page.status === "taken_down" && !deleted && (
                               <span
                                 className="page-open page-status-marker"
                                 title="Website sudah diturunkan dan kontrak dihentikan"
@@ -651,7 +918,11 @@ export default function DashboardClient({
                           </div>
                         </article>
                       )
-                    })}
+                            })}
+                          </div>
+                        )}
+                      </section>
+                    ))}
                   </div>
                 )}
 
@@ -666,34 +937,41 @@ export default function DashboardClient({
                       desain, lalu sesuaikan isi dan tampilannya sesuai kebutuhan.
                     </p>
                     <small>
-                      Slot draft: {counts.draftSlotsUsed}/{MAX_DRAFT_SLOTS} terpakai
+                      Draft aktif: {counts.draft}/{MAX_DRAFT_SLOTS}
                       {" · "}
-                      {Math.max(0, MAX_DRAFT_SLOTS - counts.draftSlotsUsed)} tersisa
+                      Ajuan menunggu review: {counts.pending}/{MAX_PENDING_SUBMISSIONS}
                     </small>
                   </div>
 
-                  <Link
-                    href="/dashboard/editor/new"
-                    className="button"
-                    aria-disabled={counts.draftSlotsUsed >= MAX_DRAFT_SLOTS}
-                    onClick={(event) => {
-                      if (counts.draftSlotsUsed >= MAX_DRAFT_SLOTS) {
-                        event.preventDefault()
-                        announce(
-                          "Slot draft sudah penuh. Hapus atau selesaikan draft terlebih dahulu."
-                        )
-                      }
-                    }}
-                  >
-                    <Plus size={17} />
-                    Buat Web Anda
-                    <ArrowRight size={17} />
-                  </Link>
+                  {draftLimitReached ? (
+                    <button className="button" type="button" disabled>
+                      Draft Penuh ({MAX_DRAFT_SLOTS}/{MAX_DRAFT_SLOTS})
+                    </button>
+                  ) : (
+                    <Link
+                      href="/dashboard/editor/new"
+                      className="button"
+                    >
+                      <Plus size={17} />
+                      Buat Web Anda
+                      <ArrowRight size={17} />
+                    </Link>
+                  )}
                 </section>
-              </section>
+              </section>}
 
-              <section className="dashboard-bottom dashboard-billing-domain">
-                <div className="billing-panel">
+              <section
+                className="dashboard-bottom dashboard-billing-domain"
+                style={{
+                  display: active === "My Orders" || active === "My Domains" ? "grid" : "none",
+                  gridTemplateColumns: "minmax(0, 1fr)",
+                }}
+              >
+                <div
+                  id="billing"
+                  className="billing-panel"
+                  style={{ display: active === "My Orders" ? "block" : "none" }}
+                >
                   <div className="billing-panel-heading">
                     <div>
                       <span className="section-tag">PAKET & PEMBAYARAN</span>
@@ -907,7 +1185,10 @@ export default function DashboardClient({
                   </div>
                 </div>
 
-                <div className="domain-panel">
+                <div
+                  className="domain-panel"
+                  style={{ display: active === "My Domains" ? "block" : "none" }}
+                >
                   <div className="domain-panel-heading">
                     <div>
                       <span className="section-tag">YOUR WEBSITE ADDRESS</span>
@@ -928,8 +1209,30 @@ export default function DashboardClient({
                         return (
                           <div className="domain-row" key={page.id}>
                             <div>
-                              <strong>{address}</strong>
+                              {page.status === "published" && address ? (
+                                <a
+                                  className="domain-link"
+                                  href={`https://${address}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  title={`Buka ${address}`}
+                                  aria-label={`Buka website ${page.title} di ${address}`}
+                                >
+                                  <span>{address}</span>
+                                  <ExternalLink size={13} aria-hidden="true" />
+                                </a>
+                              ) : (
+                                <strong>{address}</strong>
+                              )}
                               <small>{page.title}</small>
+                              <button
+                                type="button"
+                                className="page-open page-edit-link"
+                                style={{ marginTop: 8, width: "fit-content" }}
+                                onClick={() => setSelectedDomainId(page.id)}
+                              >
+                                Detail domain
+                              </button>
                             </div>
                             <span
                               className={
@@ -952,8 +1255,47 @@ export default function DashboardClient({
                     </div>
                   )}
 
+                  {selectedDomain && selectedDomainAddress && (
+                    <div className="domain-detail" style={{ marginTop: 20, paddingTop: 18, borderTop: "1px solid #ffffff20" }}>
+                      <span className="section-tag">DOMAIN DETAIL</span>
+                      <h3 style={{ margin: "8px 0" }}>{selectedDomain.title}</h3>
+                      <a
+                        className="domain-link"
+                        href={`https://${selectedDomainAddress}`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        https://{selectedDomainAddress} <ExternalLink size={13} />
+                      </a>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 14 }}>
+                        <button type="button" className="page-open page-edit-link" onClick={() => void copyDomainAddress(selectedDomain)}>
+                          <Copy size={14} /> Salin URL
+                        </button>
+                        <a
+                          className="page-open page-edit-link"
+                          href={`/api/qr?data=${encodeURIComponent(`https://${selectedDomainAddress}`)}`}
+                          download={`${selectedDomain.slug}-qr.png`}
+                        >
+                          <Download size={14} /> Unduh QR
+                        </a>
+                      </div>
+                      <div style={{ marginTop: 16 }}>
+                        <img
+                          src={`/api/qr?data=${encodeURIComponent(`https://${selectedDomainAddress}`)}`}
+                          alt={`QR code untuk ${selectedDomainAddress}`}
+                          width={180}
+                          height={180}
+                          style={{ display: "block", background: "#fff", borderRadius: 8, padding: 8 }}
+                        />
+                      </div>
+                      <p className="domain-footnote">
+                        Screenshot halaman belum tersedia; QR mengarah langsung ke website terpublikasi.
+                      </p>
+                    </div>
+                  )}
+
                   <p className="domain-footnote">
-                    Reguler: -lp.tpw.my.id · LPF: -lpf.tpw.my.id
+                    Reguler: alamat.tpw.my.id · LPF: alamat-lpf.tpw.my.id
                   </p>
                 </div>
               </section>
@@ -1057,6 +1399,58 @@ export default function DashboardClient({
                 </div>
               )}
             </div>
+          ) : active === "Notification Center" ? (
+            <section className="simple-section">
+              <div className="section-tag">ACCOUNT ACTIVITY</div>
+              <h1>Notification <span>Center.</span></h1>
+              <p className="page-lead">
+                Pembaruan website, pembayaran, dan referral tersimpan di akun Anda.
+              </p>
+              {notificationItems.some((item) => !item.read_at) && (
+                <button type="button" className="page-open page-edit-link" onClick={() => void markAllNotificationsRead()}>
+                  Tandai semua dibaca
+                </button>
+              )}
+              {notificationItems.length === 0 ? (
+                <div className="dashboard-empty">
+                  <Bell size={26} />
+                  <strong>Belum ada aktivitas baru.</strong>
+                  <p>Pembaruan pengajuan dan pembayaran akan muncul di sini ketika tersedia.</p>
+                </div>
+              ) : (
+                <div className="billing-history" style={{ marginTop: 16 }}>
+                  {notificationItems.map((item) => {
+                    const isRead = Boolean(item.read_at)
+                    return (
+                      <article
+                        className="billing-order-row"
+                        key={item.id}
+                        style={{ borderColor: isRead ? undefined : "#c89c6d" }}
+                      >
+                        <div className="billing-order-top">
+                          <div>
+                            <strong>{item.title}</strong>
+                            <small>{item.message}</small>
+                            <small>{formatDate(item.created_at)}</small>
+                          </div>
+                          {!isRead && <span className="billing-pending">Baru</span>}
+                        </div>
+                        <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+                          <Link className="page-open page-edit-link" href={item.target_path}>
+                            Lihat detail <ArrowUpRight size={15} />
+                          </Link>
+                          {!isRead && (
+                            <button type="button" className="page-open page-edit-link" onClick={() => void markNotificationRead(item.id)}>
+                              Tandai dibaca
+                            </button>
+                          )}
+                        </div>
+                      </article>
+                    )
+                  })}
+                </div>
+              )}
+            </section>
           ) : (
             <div className="simple-section">
               <div className="section-tag">ACCOUNT SETTINGS</div>

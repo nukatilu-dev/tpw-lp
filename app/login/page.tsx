@@ -3,14 +3,12 @@
 import Image from "next/image"
 import Link from "next/link"
 import { useState, type FormEvent } from "react"
-import { useRouter } from "next/navigation"
 import {
   ArrowLeft, ArrowRight, Eye, EyeOff, LockKeyhole, Mail
 } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 
 export default function LoginPage() {
-  const router = useRouter()
   const [showPassword, setShowPassword] = useState(false)
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
@@ -38,8 +36,26 @@ export default function LoginPage() {
         return
       }
 
-      router.replace("/dashboard")
-      router.refresh()
+      const { data: sessionData, error: sessionError } =
+        await supabase.auth.getSession()
+      if (sessionError || !sessionData.session) {
+        setError("Sesi login belum tersimpan. Coba kembali atau refresh halaman.")
+        return
+      }
+
+      await fetch("/api/trial/activate", { method: "POST" }).catch(() => undefined)
+
+      const { data: isAdmin } = await supabase.rpc("is_admin")
+      const requestedNext = new URLSearchParams(window.location.search).get("next")
+      const redirectUrl = requestedNext?.startsWith("/") && !requestedNext.startsWith("//")
+        ? new URL(requestedNext, window.location.origin)
+        : null
+      const safeNext = redirectUrl?.origin === window.location.origin
+        ? `${redirectUrl.pathname}${redirectUrl.search}${redirectUrl.hash}`
+        : "/dashboard"
+      const destination = isAdmin ? "/admin" : safeNext
+
+      window.location.assign(destination)
     } catch {
       setError("Tidak dapat menghubungi layanan login. Coba kembali.")
     } finally {

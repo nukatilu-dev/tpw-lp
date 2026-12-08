@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { createClient } from "@/lib/supabase/client"
 import HelpFab from "@/components/help/help-fab"
@@ -52,6 +52,7 @@ export default function ReferralClient({ membership, overview, commissions, attr
   const [destination, setDestination] = useState("")
   const [holder, setHolder] = useState("")
   const [busy, setBusy] = useState(false)
+  const payoutRequestKey = useRef<string | null>(null)
 
   useEffect(() => {
     setOrigin(window.location.origin)
@@ -85,13 +86,41 @@ export default function ReferralClient({ membership, overview, commissions, attr
     setNotice("Mengirim permintaan pencairan...")
     try {
       const supabase = createClient()
+      const storageKey = "tpw-lp:payout-request-key"
+      let requestKey = payoutRequestKey.current
+      if (!requestKey) {
+        try {
+          requestKey = window.localStorage.getItem(storageKey)
+        } catch {
+          // Keep the workflow available when browser storage is disabled.
+        }
+      }
+      if (!requestKey || !/^[0-9a-f-]{36}$/i.test(requestKey)) {
+        requestKey = window.crypto.randomUUID()
+      }
+      payoutRequestKey.current = requestKey
+      try {
+        window.localStorage.setItem(storageKey, requestKey)
+      } catch {
+        // The in-memory key still makes retries idempotent until navigation.
+      }
       const { error } = await supabase.rpc("request_payout", {
         p_amount: value,
         p_method: method,
         p_destination: destination.trim(),
         p_holder: holder.trim() || null,
+        p_request_key: requestKey,
       })
-      if (error) throw error
+      if (error) {
+        // A Postgres/PostgREST response confirms the transaction failed, so a
+        // corrected form can start a new request. Network failures keep the
+        // key so retrying cannot reserve commissions twice.
+        payoutRequestKey.current = null
+        try { window.localStorage.removeItem(storageKey) } catch { /* storage is optional */ }
+        throw error
+      }
+      payoutRequestKey.current = null
+      try { window.localStorage.removeItem(storageKey) } catch { /* storage is optional */ }
       setNotice("Permintaan pencairan terkirim. Admin akan memprosesnya.")
       window.setTimeout(() => window.location.reload(), 1200)
     } catch (error) {
